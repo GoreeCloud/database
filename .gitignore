@@ -1,0 +1,13 @@
+# Local secrets and build artifacts
+.env
+.env.*
+!.env.example
+*.key
+*.pem
+*.db
+*.dump
+*.backup
+bin/
+dist/
+node_modules/
+coverage/

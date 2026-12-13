@@ -1,0 +1,3 @@
+# Security
+
+Development only. No public admin or raw database endpoint. No production credentials, data, host-specific configuration or telemetry in public source. Never use privileged upstream administration APIs without independently verified caller authorization and per-project credentials. Deny by default, scoped roles, TLS, parameterized SQL, safe identifiers, limits, protected logs, dependency/license audits, synthetic fixtures, isolated backup and restore. Report vulnerabilities privately to the maintainer through an authorized private channel, not a public issue. Do not disclose secrets or exploit live services.
