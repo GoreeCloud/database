@@ -10,3 +10,8 @@ Original Database Studio, CLI, unified API, isolated project databases, automati
 See [architecture](ARCHITECTURE.md), [imports](IMPORTS.md), [features](docs/FEATURES.md), [objectives](docs/OBJECTIVES.md), [roadmap](docs/ROADMAP.md), [security](SECURITY.md) and [license](LICENSE).
 
 Development only. Do not connect production data or expose privileged engines. No release or Anchor status.
+
+## Offline development CLI
+
+With Go 1.27.4: `go test -race ./...`, then `go run ./cmd/gc-database plan family_notes`.
+The command emits a non-executable JSON resource preview, with bounded identifiers and distinct roles. It never connects to PostgreSQL or performs a write. Project reservation, authorization, provisioning, database-backed isolation, recovery and all MIPS contracts remain unimplemented.
