@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/GoreeCloud/database/internal/api"
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
 	"github.com/GoreeCloud/database/internal/provision"
@@ -46,7 +47,10 @@ Synthetic development engine only (all need --engine FILE):
   rollback --operation UUID --confirm PROJECT PROJECT
                                                  remove a project that holds no objects
 
-ROLE is app, reader or migrate. Exit codes: 0 done, 1 failed, 2 usage,
+Data API, on a private Unix socket:
+  serve --config FILE                            answer row requests; see docs/DATA-API.md
+
+ROLE is app, reader, migrate or api. Exit codes: 0 done, 1 failed, 2 usage,
 3 refused without change, 4 differences found.
 `
 
@@ -138,6 +142,16 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return exitUsage
 		}
 		return emit(out, stderr, plan)
+	}
+	if args[0] == "serve" {
+		if len(args) != 3 || args[1] != "--config" {
+			return bad("serve needs --config FILE")
+		}
+		if err := api.Serve(ctx, args[2], stderr); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitRefused
+		}
+		return exitOK
 	}
 	c, ok := commands[args[0]]
 	if !ok {

@@ -8,9 +8,14 @@ gc-database (CLI)
   -> internal/engine     guarded connections, preflight, password verifiers
   -> PostgreSQL 18.7+    gc_control catalog + one database per project
        -> pgBackRest     encrypted backups and WAL, through gc-recovery
+
+gc-database serve (private Unix socket)
+  -> GoreeCloud Identity access-token module    who is calling, checked online
+  -> internal/api        one transaction per request, as the project's api role
+  -> PostgreSQL          grants and row-level security decide
 ```
 
-**One database per project.** Project `notes` gets database `gc_notes` and five roles:
+**One database per project.** Project `notes` gets database `gc_notes` and six roles:
 
 | Role | Login | Can do |
 | --- | --- | --- |
@@ -19,6 +24,7 @@ gc-database (CLI)
 | `gc_notes_app` | with an issued password | Reads and writes rows, calls functions in schema `app` |
 | `gc_notes_reader` | with an issued password | Reads rows in schema `app` |
 | `gc_notes_deploy` | only while `migrate` runs | Applies migrations as the owner |
+| `gc_notes_api` | with an issued password | Nothing, until a migration grants a table to it |
 
 **Names are reserved first.** The `gc_control` catalog records the project and all its engine names before the engine changes. A name that already exists is refused, never adopted.
 
@@ -38,14 +44,22 @@ gc-database (CLI)
 
 **Rollback never deletes data.** It blocks new sessions, then counts objects, then drops the database only if it is empty.
 
+**The API declares nothing by itself.** It serves a table only after a migration grants it to the api role and turns on row-level security. It reads grants and columns in each request's own transaction, so a change in the rules applies at once. Values are always parameters; names come only from the catalog.
+
+**The API process cannot administer the engine.** It holds one limited login per project. It refuses to start with a login that has any extra right.
+
+**A hidden thing and a missing thing look the same.** Both answer `not_found`.
+
 **Recovery covers the engine, not one project.** A physical backup keeps the catalog and every project at the same moment, so operation IDs still work after a restore. `gc-recovery`, inside the engine image, is a small guard around pgBackRest: it refuses weak versions, open key files and used data directories. A restored engine does not archive until an operator turns it on, so a test restore cannot damage the repository.
 
 ## Decisions
 
 - Text uses PostgreSQL's built-in `C.UTF-8` provider, so an operating system update cannot corrupt text indexes. Default order is by code point; use an ICU collation on a column that needs language-aware order.
 - The service role is not a superuser. It has `CREATEDB` and `CREATEROLE`, and gives up its owner membership when provisioning ends.
-- The `pgx` driver is the only direct dependency.
+- Direct dependencies are the `pgx` driver and GoreeCloud Identity's own access-token module.
+- The data API is built here, not adopted from PostgREST. See [dependency decisions](IMPORTS.md).
+- The language is Go until Codi can build network services and connect to PostgreSQL.
 
 ## Planned
 
-Studio, CLI and SDK clients will call one versioned API, which will authorize each request through GoreeCloud Identity and then use private adapters for PostgreSQL, PostgREST, schema metadata and recovery. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.
+Studio and SDK clients will use the data API through a qualified gateway, and a second API for administration. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.

@@ -93,15 +93,15 @@ func (j job) beginRollback(ctx context.Context, tx pgx.Tx, id string) (Operation
 }
 
 // contents counts everything a person could have put in the database. The
-// migration history that provisioning creates does not count.
+// history tables that provisioning creates do not count.
 const contents = `
 	WITH user_schema AS (SELECT oid, nspname FROM pg_namespace
 		WHERE nspname <> 'information_schema' AND nspname !~ '^pg_')
 	SELECT (SELECT count(*) FROM pg_class JOIN user_schema s ON s.oid = relnamespace
-	           WHERE NOT (nspname = 'gc_meta' AND relname IN ('migration', 'migration_pkey')))
+	           WHERE NOT (nspname = 'gc_meta' AND relname IN ('migration', 'migration_pkey', 'change', 'change_pkey', 'change_id_seq')))
 	     + (SELECT count(*) FROM pg_proc WHERE pronamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_type JOIN user_schema s ON s.oid = typnamespace
-	           WHERE NOT (nspname = 'gc_meta' AND typname IN ('migration', '_migration')))
+	           WHERE NOT (nspname = 'gc_meta' AND typname IN ('migration', '_migration', 'change', '_change')))
 	     + (SELECT count(*) FROM pg_operator WHERE oprnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_collation WHERE collnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_ts_config WHERE cfgnamespace IN (SELECT oid FROM user_schema))

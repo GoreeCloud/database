@@ -187,12 +187,15 @@ must_fail 'a time before the first backup' 'unable to find backup set' restore e
 restore late secrets --time "$(date -u -d tomorrow +%Y-%m-%dT%H:%M:%SZ)" >/dev/null 2>&1
 start late ro
 if ready late; then die 'an engine started without reaching the chosen time'; fi
-docker logs "$tag-late" 2>&1 | grep -q 'before configured recovery target was reached' || die 'the engine stopped for another reason'
+# Read the whole log first. grep -q stops early, and pipefail then reports the
+# writer's broken pipe as a failure.
+docker logs "$tag-late" > "$work/late.log" 2>&1
+grep -q 'before configured recovery target was reached' "$work/late.log" || die 'the engine stopped for another reason'
 docker rm -f "$tag-late" >/dev/null
 pass 'a time after the last change stops the engine instead of guessing'
 
 echo '== Damage in the repository'
-victim="$(find "$work/repo/backup" -type f -path '*/bundle/*' -size +200k | head -n 1)"
+victim="$(find "$work/repo/backup" -type f -path '*/bundle/*' -size +200k -print -quit)"
 [ -n "$victim" ] || die 'no backup file to damage'
 cp -p "$victim" "$work/original"
 printf 'DAMAGED!' | dd of="$victim" bs=1 seek=100000 conv=notrunc status=none
@@ -264,13 +267,13 @@ archived primary
 operate backup-incr >/dev/null
 copied="$(operate copy)"
 tested="$(operate test-restore)"
-operate status | grep -q '^GoreeCloud Database backup OK$' || die 'status reports a problem after good runs'
+grep -q '^GoreeCloud Database backup OK$' <<<"$(operate status)" || die 'status reports a problem after good runs'
 pass "backups ran, were copied, and restored from the copy: $tested"
 cp "$work/secrets/pgbackrest.d/key.conf" "$work/key-from-vault.conf"
 operate test-restore --key "$work/key-from-vault.conf" >/dev/null || die 'the saved key does not restore the copy'
 "${box[@]}" --rm --entrypoint gc-recovery "$image" new-key > "$work/other-key.conf"
 must_fail 'a restore with another key' 'docker run failed' operate test-restore --key "$work/other-key.conf"
-victim="$(find "$elsewhere/backup" -type f -path '*/bundle/*' -size +200k | head -n 1)"
+victim="$(find "$elsewhere/backup" -type f -path '*/bundle/*' -size +200k -print -quit)"
 # Replace the file: some network storage refuses a change inside an existing one.
 cp "$victim" "$work/damaged-file"
 printf 'DAMAGED!' | dd of="$work/damaged-file" bs=1 seek=100000 conv=notrunc status=none

@@ -417,7 +417,7 @@ func roleNames(p provision.Plan) [][2]string {
 	return [][2]string{
 		{"owner", p.OwnerRole}, {"migrate", p.MigrationRole},
 		{"app", p.ApplicationRole}, {"reader", p.ReaderRole},
-		{"deploy", p.DeployRole},
+		{"deploy", p.DeployRole}, {"api", p.APIRole},
 	}
 }
 

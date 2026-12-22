@@ -8,7 +8,7 @@ GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family
 
 ## What works today
 
-`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). The web Studio, data APIs and all platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
+`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). A [data API](docs/DATA-API.md) serves declared tables on a private socket, with access decided per person; it is tested with a stand-in for GoreeCloud Identity. The web Studio and the other platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
 
 ## Test it
 
@@ -47,7 +47,6 @@ Every other command needs a private engine file (mode 0600) that you create:
 2. Check the engine: `gc-database preflight --engine engine.json`
 3. Create the catalog: `gc-database init --engine engine.json`
 4. Create a project: `gc-database provision --engine engine.json --operation "$(uuidgen)" family_notes`
-
 5. Apply schema changes: `gc-database migrate --engine engine.json --operation "$(uuidgen)" --dir migrations family_notes`
 
 Keep the operation ID. If a command fails or is interrupted, send the same ID again and it continues. Run `gc-database help` for every command and exit code.
@@ -64,6 +63,6 @@ Put files named `0001_create_notes.sql`, `0002_add_tags.sql` and so on in one di
 
 ## Documents
 
-[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Backup and recovery](docs/RECOVERY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Import candidates](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Data API](docs/DATA-API.md) · [Backup and recovery](docs/RECOVERY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Dependency decisions](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
 
 Licensed under [Apache 2.0](LICENSE). Dependencies keep their own licenses; see [third-party notices](THIRD-PARTY-NOTICES.md).

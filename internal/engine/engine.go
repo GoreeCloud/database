@@ -7,6 +7,7 @@ import (
 	"time"
 
 	"github.com/jackc/pgx/v5"
+	"github.com/jackc/pgx/v5/pgxpool"
 )
 
 // Supported engine range. 18.7 carries the November 2026 security fixes for
@@ -31,12 +32,7 @@ func (c Config) ConnectAs(ctx context.Context, database, user, password string) 
 	}
 	cc.Host, cc.Port, cc.Database = c.Host, c.Port, database
 	cc.User, cc.Password = user, password
-	cc.TLSConfig, cc.Fallbacks, cc.ValidateConnect = nil, nil, nil
-	cc.ConnectTimeout = 5 * time.Second
-	cc.RuntimeParams = map[string]string{
-		"application_name": "gc-database",
-		"client_encoding":  "UTF8",
-	}
+	harden(cc)
 	if user == c.User {
 		// Service sessions resolve only system names and always have limits.
 		cc.RuntimeParams["search_path"] = "pg_catalog"
@@ -48,6 +44,30 @@ func (c Config) ConnectAs(ctx context.Context, database, user, password string) 
 		return nil, fmt.Errorf("connect to engine database %q: %w", database, err)
 	}
 	return conn, nil
+}
+
+// harden drops every setting that could have come from the environment.
+func harden(cc *pgx.ConnConfig) {
+	cc.TLSConfig, cc.Fallbacks, cc.ValidateConnect = nil, nil, nil
+	cc.ConnectTimeout = 5 * time.Second
+	cc.RuntimeParams = map[string]string{"application_name": "gc-database", "client_encoding": "UTF8"}
+}
+
+// Pool opens a bounded pool for one role on a local engine.
+func Pool(ctx context.Context, host string, port uint16, database, user, password string, size int32) (*pgxpool.Pool, error) {
+	local := Config{Environment: SyntheticDevelopment, Host: host, Port: port, User: user, PasswordFile: "/"}
+	if err := local.validate(); err != nil {
+		return nil, err
+	}
+	pc, err := pgxpool.ParseConfig("host=127.0.0.1 port=1 user=unset dbname=unset sslmode=disable")
+	if err != nil {
+		return nil, errors.New("cannot prepare engine pool")
+	}
+	cc := pc.ConnConfig
+	cc.Host, cc.Port, cc.Database, cc.User, cc.Password = host, port, database, user, password
+	harden(cc)
+	pc.MaxConns, pc.MinConns, pc.MaxConnIdleTime = size, 0, time.Minute
+	return pgxpool.NewWithConfig(ctx, pc)
 }
 
 // Report is the result of a read-only engine preflight.

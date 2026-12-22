@@ -1,4 +1,4 @@
-# Import register — development
+# Dependency decisions
 
 In use as an unmodified Go module dependency: pgx v5.13.0 (MIT), pinned by `go.sum`. Reviewed 2026-12-22: no known vulnerability in govulncheck or the GitHub advisory database at this version. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
@@ -8,9 +8,14 @@ In use in the engine image, unmodified: pgBackRest v2.60.1 (MIT), installed from
 * Version 2.60.2 was released on December 21, 2026 and is not packaged yet. It has no security fixes. Upgrade when the package is available.
 * Barman (GPL 3.0) and WAL-G (Apache 2.0) are the alternatives if the project stops again.
 
-Candidate, not imported or qualified:
-* PostgREST v16.8, https://github.com/PostgREST/postgrest, commit c1ea2f684ac2a8c7b7820a3462bc0e2fcef6f11f. MIT LICENSE and cabal metadata agree. Source, tests, lock files and build dependencies need isolated review and build; Haskell tooling not available on reviewed host.
-* Supabase Postgres Meta v1.1.1, https://github.com/supabase/postgres-meta, commit bb16f75c7dd89fe59130594f658483decf03bd65. Apache 2.0 LICENSE conflicts with package MIT field; reconcile before redistribution. Explicitly privileged and unauthenticated as standalone. Requires trusted authorization boundary; audit credentials, SQL, telemetry, dependencies and scripts before execution.
-* PostgreSQL, PgBouncer, Realtime, pgvector: qualify compatible pinned releases and notices. Storage, GraphQL and Edge Runtime conditional. No imported source in this baseline. No Supabase Studio, marketing assets or hosted billing. Preserve upstream notices, build boundaries, tests and security functions.
+In use as an unmodified Go module dependency: GoreeCloud Identity's `integrations/oidc/accesstoken` at commit 008e471539d1 (Apache 2.0). It is first-party and brings go-jose v4.1.9 (Apache 2.0). Reviewed 2026-12-22 with govulncheck.
 
-Source classification remains intended Rebranded Import; actual lineage must be verified. No floating release or unreviewed install scripts.
+## Not adopted
+
+**PostgREST v16.8** (MIT), reviewed 2026-12-22. It is maintained and its license is clear. It was not adopted because the API is the product here: GoreeCloud builds its own products, and wrapping another one does not count. It also works from the opposite default, where every table granted to a role is served whether or not row-level security is on. It remains a useful reference for behavior.
+
+**Supabase Postgres Meta v1.1.2**, reviewed 2026-12-22. Its LICENSE file says Apache 2.0 and its package file says MIT, and the project has not resolved this. It runs with full rights and has no sign-in of its own. `gc-database` reads the PostgreSQL catalogs directly instead.
+
+## Not reviewed
+
+PgBouncer, pgvector, and anything for realtime, storage, GraphQL or functions. Each needs a measured need, then a review of its source, license, build and dependencies. No Supabase Studio code, marketing asset or billing code will be used.

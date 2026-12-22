@@ -14,7 +14,7 @@ func TestPreview(t *testing.T) {
 		t.Fatalf("unexpected plan: %+v", p)
 	}
 	roles := map[string]bool{}
-	for _, role := range []string{p.OwnerRole, p.MigrationRole, p.ApplicationRole, p.ReaderRole, p.DeployRole} {
+	for _, role := range []string{p.OwnerRole, p.MigrationRole, p.ApplicationRole, p.ReaderRole, p.DeployRole, p.APIRole} {
 		if roles[role] || len(role) > 63 {
 			t.Fatalf("invalid or duplicate role: %s", role)
 		}

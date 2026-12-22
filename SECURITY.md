@@ -16,11 +16,19 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - The catalog stores error codes, not engine messages.
 - Backups and archived WAL are encrypted with AES-256. pgBackRest versions before 2.59.3 are refused, because they could create weak keys.
 - The backup role is not a superuser and cannot connect to a project database.
+- The data API checks every token with GoreeCloud Identity while handling the request. If Identity cannot answer, the request is refused.
+- Tests try to reach another person's rows, another project and undeclared tables through the API, and mix callers on shared connections.
+- API errors carry a code only. The log never holds a token, a filter, a value or a person's ID.
+- Every change through the API is recorded with its caller, in the same transaction.
 - Copies go only to an enrolled drive. A changed or mostly missing source never overwrites a good copy.
 
 ## Known limits
 
-- **There is no caller authorization.** Anyone who can read the engine file can use every command. GoreeCloud Identity must be qualified before a remote API or real data.
+- **The administration commands have no caller authorization.** Anyone who can read the engine file can use every command.
+- **The data API has not been used with the running Identity service.** Its tests use a stand-in that follows the same contract.
+- The API trusts the policies that a project writes. A policy of `USING (true)` shows every row to every allowed application.
+- The API's login can read any row if someone uses it outside the API and sets the caller name. Protect its credential file.
+- The API has no rate limit.
 - `gc_provisioner` administers every project role. Someone who holds its password can regain access to every project, so protect it like a superuser password.
 - PostgreSQL shows the names of all databases and roles to every login. Do not put private information in a project name.
 - A login can change its own password, but not its expiry date.
@@ -31,4 +39,4 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - Backups are encrypted; the engine's own data directory is not.
 - Anyone with the backup key and the repository can read every project. Losing the key makes every backup useless.
 - AES-CBC hides backup contents but does not prove who wrote them. Someone who can write to the repository could replace files. The copy detects a changed file only if the size differs, or in the weekly test restore.
-- There is no TLS transport, and no audit log protected from the operator.
+- There is no TLS transport, and no audit log protected from the operator or the project's owner role.

@@ -112,7 +112,7 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 	const explode = `SELECT format('%s: %s may %s%s', object, CASE WHEN grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END,
 		privilege_type, CASE WHEN is_grantable THEN ' with grant option' ELSE '' END) FROM `
 	database := acl("database", p.OwnerRole, "CONNECT", "CREATE", "TEMPORARY")
-	for _, r := range []string{p.MigrationRole, p.ApplicationRole, p.ReaderRole, p.DeployRole, service} {
+	for _, r := range []string{p.MigrationRole, p.ApplicationRole, p.ReaderRole, p.DeployRole, p.APIRole, service} {
 		database = append(database, acl("database", r, "CONNECT")...)
 	}
 	if err := compare(j.conn, database, explode+`(SELECT 'database' AS object, a.* FROM pg_database,
@@ -129,7 +129,9 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 		acl("schema app", p.OwnerRole, "CREATE", "USAGE"),
 		acl("schema app", p.ApplicationRole, "USAGE"),
 		acl("schema app", p.ReaderRole, "USAGE"),
+		acl("schema app", p.APIRole, "USAGE"),
 		acl("schema gc_meta", p.OwnerRole, "CREATE", "USAGE"),
+		acl("schema gc_meta", p.APIRole, "USAGE"),
 		acl("schema public", "pg_database_owner", "CREATE", "USAGE"))
 	if err := compare(inside, schemas, explode+`(SELECT 'schema ' || nspname AS object, a.* FROM pg_namespace,
 		aclexplode(coalesce(nspacl, acldefault('n', nspowner))) a WHERE nspname IN ('app', 'public', 'gc_meta'))`); err != nil {

@@ -2,6 +2,15 @@
 
 ## Unreleased
 
+### 2026-12-22: data API
+
+- Added `serve`: a data API on a private Unix socket. See [Data API](DATA-API.md).
+- Added an `api` role and a change record to every project. **Breaking:** projects made by an earlier build lack them. Roll them back and provision them again. No earlier build was released.
+- Raised the connection limit of a project database from 24 to 36 to make room for the API.
+- Added GoreeCloud Identity's access-token module.
+- Decided not to adopt PostgREST or Postgres Meta.
+- Fixed a timing fault in the recovery drill that could report a failure after a correct result.
+
 ### 2026-12-22: backup operations
 
 - Added `gc-database-backup`: scheduled backups, checked copies to other storage, automatic test restores, and a status report for late or failed work.
