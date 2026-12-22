@@ -9,6 +9,7 @@
 - Raised the connection limit of a project database from 24 to 36 to make room for the API.
 - Added GoreeCloud Identity's access-token module.
 - Decided not to adopt PostgREST or Postgres Meta.
+- Fixed a timing fault in the recovery drill that could report a failure after a correct result.
 
 ### 2026-12-22: backup operations
 
