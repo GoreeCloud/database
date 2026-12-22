@@ -14,7 +14,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Migrations confined to their project | Engine tests try eleven ways out and require a privilege denial for each |
 | Catalog upgrade | Engine test upgrades an older catalog and keeps its records |
 | Drift report | Engine tests make ten unwanted changes and check that each is reported |
-| Rollback of empty projects only | Engine tests refuse active sessions, stored data and twelve other kinds of object, and confirm the data survives |
+| Rollback of empty projects only | Engine tests refuse active sessions, stored data and many other kinds of object, and confirm the data survives |
 | Expiring passwords with rotation and revocation | Engine tests; the password verifier is checked against the RFC 7677 example |
 
 ## Limits

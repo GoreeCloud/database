@@ -445,6 +445,7 @@ func TestRollbackCountsEveryKindOfObject(t *testing.T) {
 		{"CREATE PUBLICATION p", "DROP PUBLICATION p"},
 		{"CREATE SCHEMA extra", "DROP SCHEMA extra"},
 		{"CREATE TABLE gc_meta.hidden (id int)", "DROP TABLE gc_meta.hidden"},
+		{"CREATE SEQUENCE gc_meta.hidden", "DROP SEQUENCE gc_meta.hidden"},
 		{"SELECT lo_create(4242)", "SELECT lo_unlink(4242)"},
 	} {
 		change := func(sql string) {
