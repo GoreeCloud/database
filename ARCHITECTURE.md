@@ -48,6 +48,8 @@ gc-database serve (private Unix socket)
 
 **The API process cannot administer the engine.** It holds one limited login per project. It refuses to start with a login that has any extra right.
 
+**A change names the version it is based on.** The version is a SHA-256 hash of the row as the API shows it. PostgreSQL compares it inside the write, and again after waiting for another writer, so there is no gap between the check and the change.
+
 **A hidden thing and a missing thing look the same.** Both answer `not_found`.
 
 **Recovery covers the engine, not one project.** A physical backup keeps the catalog and every project at the same moment, so operation IDs still work after a restore. `gc-recovery`, inside the engine image, is a small guard around pgBackRest: it refuses weak versions, open key files and used data directories. A restored engine does not archive until an operator turns it on, so a test restore cannot damage the repository.

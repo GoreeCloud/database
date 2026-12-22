@@ -73,8 +73,8 @@ Send `Authorization: Bearer TOKEN` with an Identity access token for the audienc
 | `GET /v1/PROJECT/TABLE` | `{"rows": [...]}`, in key order |
 | `GET /v1/PROJECT/TABLE/KEY` | One row |
 | `POST /v1/PROJECT/TABLE` | Adds the JSON object in the body; returns the row |
-| `PATCH /v1/PROJECT/TABLE/KEY` | Changes the named fields; returns the row |
-| `DELETE /v1/PROJECT/TABLE/KEY` | Removes the row; returns nothing |
+| `PATCH /v1/PROJECT/TABLE/KEY` | Changes the named fields; returns the row. Needs `If-Match` |
+| `DELETE /v1/PROJECT/TABLE/KEY` | Removes the row; returns nothing. Needs `If-Match` |
 
 A list accepts these parameters:
 
@@ -86,6 +86,23 @@ A list accepts these parameters:
 | `limit=100` | 1 to 200; 50 if absent |
 | `after=KEY` | Continue after the last key of the previous page |
 
+### Do not overwrite someone else's change
+
+Every answer that holds one whole row has an `ETag` header: the version of that row. Send it back in `If-Match` when you change or delete the row:
+
+```
+PATCH /v1/family_notes/note/0198...  If-Match: "9f2c..."
+```
+
+- If the row is still in that version, the change is made and the answer has the new version.
+- If anyone changed it first, nothing happens and you get `version_changed`. Read the row again, combine the changes, and retry.
+- If two requests arrive together with the same version, exactly one succeeds.
+- `If-Match: *` changes the row whatever its version. Use it only when losing another change does not matter.
+
+A list, or an answer with `select`, has no version. Read the single row before you edit it. The version covers the columns that the API may read, so a change in a hidden column does not count.
+
+### Retry safely
+
 To retry a `POST` safely, choose the key yourself. If the first attempt succeeded, the retry returns `conflict` instead of a second row.
 
 ## Errors
@@ -94,14 +111,16 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 
 | Status | Code | Meaning |
 | --- | --- | --- |
-| 400 | `invalid_query`, `invalid_body` | The request is malformed or names an unknown field |
+| 400 | `invalid_query`, `invalid_body`, `invalid_version` | The request is malformed or names an unknown field |
 | 401 | `invalid_token` | No valid token |
 | 403 | `insufficient_scope`, `forbidden` | The token or the table's rules do not allow it |
 | 404 | `not_found` | It does not exist, or this caller may not know that it does |
 | 405, 415 | `method_not_allowed`, `unsupported_media_type` | Wrong method or not JSON |
 | 409 | `conflict` | A duplicate key or a broken reference |
+| 412 | `version_changed` | Someone else changed the row first |
 | 413 | `body_too_large`, `answer_too_large` | Over 1 MiB in, or over 4 MiB out |
 | 422 | `invalid_value` | A value has the wrong type or breaks a rule |
+| 428 | `version_required` | A change or delete has no `If-Match` |
 | 500 | `internal` | A fault in the project's own database code, or a defect |
 | 503 | `temporarily_unavailable` | Identity or the engine cannot answer now |
 
@@ -113,7 +132,6 @@ Each change adds a row to `gc_meta.change` in the same transaction: time, caller
 
 - No network listener. A qualified gateway must come first.
 - One table per request. No joins, functions, counts, bulk changes or live updates.
-- No check that a row is unchanged since it was read. The last change wins.
 - A duplicate key returns `conflict` even when the other row is hidden. Random keys, such as UUIDs, reveal nothing.
 - Every request asks Identity whether the token is still valid. Speed under load has not been measured.
 - The change record grows without limit; there is no retention rule yet.
