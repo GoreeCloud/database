@@ -13,5 +13,5 @@ Development only. Do not connect production data or expose privileged engines. N
 
 ## Offline development CLI
 
-With Go 1.27.4: `go test -race ./...`, then `go run ./cmd/gc-database plan family_notes`.
+With Go 1.27.5 or later (1.27.4 lacks six standard-library security fixes): `go test -race ./...`, then `go run ./cmd/gc-database plan family_notes`.
 The command emits a non-executable JSON resource preview, with bounded identifiers and distinct roles. It never connects to PostgreSQL or performs a write. Project reservation, authorization, provisioning, database-backed isolation, recovery and all MIPS contracts remain unimplemented.

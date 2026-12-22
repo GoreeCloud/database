@@ -8,6 +8,10 @@ import (
 
 var slugPattern = regexp.MustCompile("^[a-z][a-z0-9_]{0,31}$")
 
+// reservedProjects would collide with platform-owned databases or roles, such as
+// the gc_control catalog and the gc_provisioner service role.
+var reservedProjects = map[string]bool{"control": true, "provisioner": true}
+
 // Plan describes isolated resources, not executable SQL or a deployment.
 type Plan struct {
 	Project         string   `json:"project"`
@@ -20,9 +24,13 @@ type Plan struct {
 	Steps           []string `json:"steps"`
 }
 
+// Preview validates a project slug and derives its isolated resource names.
 func Preview(project string) (Plan, error) {
 	if !slugPattern.MatchString(project) {
 		return Plan{}, errors.New("project must start with a lowercase ASCII letter and contain at most 32 lowercase letters, digits or underscores")
+	}
+	if reservedProjects[project] {
+		return Plan{}, errors.New("project name is reserved for the platform")
 	}
 	return Plan{
 		Project: project, Database: "gc_" + project,

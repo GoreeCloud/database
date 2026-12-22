@@ -45,3 +45,14 @@ func TestMaxLength(t *testing.T) {
 		t.Fatal("invalid max-length preview")
 	}
 }
+
+func TestReservedProject(t *testing.T) {
+	for _, name := range []string{"control", "provisioner"} {
+		if _, err := Preview(name); err == nil {
+			t.Errorf("accepted reserved platform name %q", name)
+		}
+	}
+	if _, err := Preview("controls"); err != nil {
+		t.Errorf("rejected a name that is not reserved: %v", err)
+	}
+}
