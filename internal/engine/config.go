@@ -34,7 +34,7 @@ type Config struct {
 
 // LoadConfig reads a private engine definition and its password file.
 func LoadConfig(path string) (Config, error) {
-	raw, err := readPrivate(path)
+	raw, err := ReadPrivate(path)
 	if err != nil {
 		return Config{}, fmt.Errorf("engine configuration: %w", err)
 	}
@@ -50,7 +50,7 @@ func LoadConfig(path string) (Config, error) {
 	if err := c.validate(); err != nil {
 		return Config{}, fmt.Errorf("engine configuration: %w", err)
 	}
-	secret, err := readPrivate(c.PasswordFile)
+	secret, err := ReadPrivate(c.PasswordFile)
 	if err != nil {
 		return Config{}, fmt.Errorf("engine password: %w", err)
 	}
@@ -81,9 +81,9 @@ func (c Config) validate() error {
 	return nil
 }
 
-// readPrivate refuses links, special files, other owners and shared modes. It
+// ReadPrivate refuses links, special files, other owners and shared modes. It
 // checks the opened descriptor, so a later swap of the path has no effect.
-func readPrivate(path string) ([]byte, error) {
+func ReadPrivate(path string) ([]byte, error) {
 	f, err := os.OpenFile(path, os.O_RDONLY|syscall.O_NOFOLLOW|syscall.O_NONBLOCK, 0)
 	if err != nil {
 		return nil, errors.New("cannot open private file")

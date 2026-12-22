@@ -345,7 +345,7 @@ func TestForeignNamesAreNeverAdopted(t *testing.T) {
 	if _, err := m.Rollback(t.Context(), newID(), "swapped"); !errors.Is(err, ErrCollision) {
 		t.Errorf("dropped a role without our marker: %v", err)
 	}
-	if n := names(t, "swapped"); n != 5 {
+	if n := names(t, "swapped"); n != 6 {
 		t.Errorf("roles were removed: %d left", n)
 	}
 }
@@ -365,7 +365,7 @@ func TestVerifyReportsDrift(t *testing.T) {
 		"membership":       {su, "GRANT gc_drift_owner TO gc_drift_app", "REVOKE gc_drift_owner FROM gc_drift_app", "member gc_drift_app of gc_drift_owner"},
 		"broad membership": {su, "GRANT pg_read_all_data TO gc_drift_reader", "REVOKE pg_read_all_data FROM gc_drift_reader", "of pg_read_all_data"},
 		"setting":          {su, "ALTER ROLE gc_drift_app IN DATABASE gc_drift SET statement_timeout = 0", "ALTER ROLE gc_drift_app IN DATABASE gc_drift SET statement_timeout = '30s'", "statement_timeout=0"},
-		"connection limit": {su, "ALTER DATABASE gc_drift CONNECTION LIMIT -1", "ALTER DATABASE gc_drift CONNECTION LIMIT 24", "limit=-1"},
+		"connection limit": {su, "ALTER DATABASE gc_drift CONNECTION LIMIT -1", "ALTER DATABASE gc_drift CONNECTION LIMIT 36", "limit=-1"},
 		"schema grant":     {inside, "GRANT CREATE ON SCHEMA app TO gc_drift_app", "REVOKE CREATE ON SCHEMA app FROM gc_drift_app", "gc_drift_app may CREATE"},
 		"public table":     {inside, "CREATE TABLE app.open (id int); ALTER TABLE app.open OWNER TO gc_drift_owner; GRANT SELECT ON app.open TO PUBLIC", "DROP TABLE app.open", "app.open open to PUBLIC"},
 		"foreign owner":    {inside, "CREATE TABLE app.odd (id int)", "DROP TABLE app.odd", "app.odd owned by postgres"},

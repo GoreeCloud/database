@@ -16,12 +16,13 @@ const (
 
 // Enforced limits. A role can raise its own timeouts, but not these.
 const (
-	databaseConnections = 24
+	databaseConnections = 36
 	ownerConnections    = 0
 	migrateConnections  = 2
 	appConnections      = 12
 	readerConnections   = 4
 	deployConnections   = 2
+	apiConnections      = 12
 )
 
 func connectionLimit(purpose string) int {
@@ -34,6 +35,8 @@ func connectionLimit(purpose string) int {
 		return readerConnections
 	case "deploy":
 		return deployConnections
+	case "api":
+		return apiConnections
 	}
 	return ownerConnections
 }
@@ -258,8 +261,8 @@ func (j job) seal(ctx context.Context) error {
 	db := ident(j.plan.Database)
 	return j.asOwner(ctx, j.conn,
 		"REVOKE ALL ON DATABASE "+db+" FROM PUBLIC",
-		fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s, %s, %s, %s, %s", db,
-			ident(j.plan.MigrationRole), ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole), ident(j.plan.DeployRole), ident(j.service())),
+		fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s, %s, %s, %s, %s, %s", db,
+			ident(j.plan.MigrationRole), ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole), ident(j.plan.DeployRole), ident(j.plan.APIRole), ident(j.service())),
 		"ALTER DATABASE "+db+" WITH ALLOW_CONNECTIONS true")
 }
 
@@ -269,12 +272,13 @@ func (j job) createSchema(ctx context.Context) error {
 		return err
 	}
 	defer closeConn(conn)
-	app, reader := ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole)
+	app, reader, api := ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole), ident(j.plan.APIRole)
 	in := "ALTER DEFAULT PRIVILEGES IN SCHEMA " + projectSchema
 	return j.asOwner(ctx, conn,
 		"REVOKE ALL ON SCHEMA public FROM PUBLIC",
 		"CREATE SCHEMA IF NOT EXISTS "+projectSchema,
-		"GRANT USAGE ON SCHEMA "+projectSchema+" TO "+app+", "+reader,
+		// The api role gets no table by default. A migration grants each one.
+		"GRANT USAGE ON SCHEMA "+projectSchema+" TO "+app+", "+reader+", "+api,
 		"ALTER DEFAULT PRIVILEGES REVOKE EXECUTE ON FUNCTIONS FROM PUBLIC",
 		in+" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "+app,
 		in+" GRANT SELECT ON TABLES TO "+reader,
@@ -283,7 +287,13 @@ func (j job) createSchema(ctx context.Context) error {
 		"CREATE SCHEMA IF NOT EXISTS "+metaSchema,
 		"CREATE TABLE IF NOT EXISTS "+metaSchema+`.migration (
 			version integer PRIMARY KEY, name text NOT NULL, digest text NOT NULL,
-			applied_at timestamptz NOT NULL DEFAULT now())`)
+			applied_at timestamptz NOT NULL DEFAULT now())`,
+		"CREATE TABLE IF NOT EXISTS "+metaSchema+`.change (
+			id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, at timestamptz NOT NULL DEFAULT now(),
+			caller text NOT NULL, client text NOT NULL, action text NOT NULL, relation text NOT NULL, row_key text NOT NULL)`,
+		// The API can add a change record, but not read, edit or remove one.
+		"GRANT USAGE ON SCHEMA "+metaSchema+" TO "+api,
+		"GRANT INSERT (caller, client, action, relation, row_key) ON "+metaSchema+".change TO "+api)
 }
 
 func (j job) applySettings(ctx context.Context) error {

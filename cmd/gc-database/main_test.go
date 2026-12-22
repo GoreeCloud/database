@@ -41,6 +41,7 @@ func TestUsageErrors(t *testing.T) {
 		{"provision", "--engine", "x", "--operation", testID, "a", "b"},
 		{"provision", "--engine", "x", "--dsn", "postgres://x", "notes"},
 		{"init", "--engine", "x", "extra"},
+		{"serve"}, {"serve", "--config"}, {"serve", "--listen", "0.0.0.0:80"},
 		{"migrate", "--engine", "x", "--operation", testID, "notes"},
 		{"issue", "--engine", "x", "--role", "app", "notes"},
 		{"rollback", "--engine", "x", "--operation", testID, "notes"},

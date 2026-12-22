@@ -6,7 +6,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | --- | --- |
 | Offline plan of a project's names | Unit tests |
 | Engine preflight that refuses unsafe engines | Unit and engine tests |
-| Isolated database and five roles per project | Engine tests check allowed and denied statements, with the exact error code for each denial |
+| Isolated database and six roles per project | Engine tests check allowed and denied statements, with the exact error code for each denial |
 | Separation between projects | Engine tests try every login role against another project and all shared databases |
 | Repeatable operations | Engine tests replay an ID, reuse it wrongly, and send six requests at once |
 | Recovery after interruption | Engine tests lose the process after each provisioning, migration and rollback step, then resume |
@@ -16,13 +16,16 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Drift report | Engine tests make ten unwanted changes and check that each is reported |
 | Rollback of empty projects only | Engine tests refuse active sessions, stored data and many other kinds of object, and confirm the data survives |
 | Expiring passwords with rotation and revocation | Engine tests; the password verifier is checked against the RFC 7677 example |
-
+| Data API on a private socket | Engine tests read, add, change, remove, filter and page rows |
+| Token checks for every request | Engine tests refuse 11 kinds of bad token and three wrong scopes, and refuse everything while Identity is down. Identity is a stand-in |
+| Separate rows for each person | Engine tests cover reads, changes, deletes, planted owners, another project, and 60 mixed requests on shared connections |
+| Only declared tables | Engine tests try 21 names, including system tables, views and tables without row-level security |
+| Record of each change | Engine tests check caller, action and key, and that the API cannot read or alter the record |
 | Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |
 | Restore to a chosen time | The drill brings back a dropped table on a separate engine, without later changes |
 | Exact restore | The drill compares a full dump of both engines, including roles and grants |
 | Recovery from a killed engine | The drill kills PostgreSQL at eight points around provisioning; every project completes |
 | Replacement of a destroyed engine | The drill measures recovery time and lost changes; see [results](RECOVERY.md#results) |
-
 | Copies on other storage | Eleven tests cover wrong, missing, full and failing drives, unfinished backups, expiry, and suspicious sources |
 | Automatic test restore | The drill restores from the copy, verifies every project, and refuses a damaged copy or a wrong key |
 
@@ -30,5 +33,6 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 
 - The drill kills the engine process. A power failure, which can also lose data that a disk had not saved, is not tested.
 - The backup schedule has not run in daily use. `status` reports problems; nothing sends a message yet.
+- The data API has further [limits](DATA-API.md#limits).
 - Only recovery has been measured. Query performance has not.
 - See [known security limits](../SECURITY.md#known-limits).

@@ -35,7 +35,7 @@ func credentialRole(p provision.Plan, purpose string) (string, error) {
 			return r[1], nil
 		}
 	}
-	return "", errors.New("role must be app, reader or migrate")
+	return "", errors.New("role must be app, reader, migrate or api")
 }
 
 func requireReady(ctx context.Context, q querier, project string) error {
