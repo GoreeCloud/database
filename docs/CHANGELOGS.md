@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-22: backup operations
+
+- Added `gc-database-backup`: scheduled backups, checked copies to other storage, automatic test restores, and a status report for late or failed work.
+- Added systemd timers and an example configuration. Nothing is installed or enabled by default.
+
 ### 2026-12-22: backup and recovery
 
 - Added an engine image with pgBackRest 2.60.1 and the guarded `gc-recovery` command.

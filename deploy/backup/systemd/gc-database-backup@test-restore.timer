@@ -1,0 +1,9 @@
+[Unit]
+Description=GoreeCloud Database test-restore schedule
+
+[Timer]
+OnCalendar=Sun *-*-* 05:17
+Persistent=true
+
+[Install]
+WantedBy=timers.target

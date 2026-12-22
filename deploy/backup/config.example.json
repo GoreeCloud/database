@@ -1,0 +1,21 @@
+{
+  "state": "/home/OPERATOR/.local/state/gc-database-backup",
+  "repository": "/srv/ENGINE/repository",
+  "container": "ENGINE-CONTAINER",
+  "image": "gc-database-engine",
+  "secrets": "/home/OPERATOR/.config/gc-database-backup/secrets",
+  "scratch": "/var/tmp",
+  "tool": "/home/OPERATOR/.local/bin/gc-database",
+  "copy": {
+    "mount": "/mnt/BACKUP-DRIVE",
+    "fstype": "ext4",
+    "uuid": "FILE-SYSTEM-UUID",
+    "path": "/mnt/BACKUP-DRIVE/gc-database",
+    "min_free_bytes": 20000000000
+  },
+  "max_age_hours": {
+    "backup": 26,
+    "copy": 1,
+    "test-restore": 192
+  }
+}

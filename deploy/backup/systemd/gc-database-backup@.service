@@ -1,0 +1,12 @@
+# User unit. The instance name is the command, such as copy or backup-full.
+[Unit]
+Description=GoreeCloud Database %i
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/gc-database-backup --config %h/.config/gc-database-backup/config.json %i
+Nice=10
+IOSchedulingClass=idle
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=7h

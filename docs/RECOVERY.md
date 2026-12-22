@@ -1,20 +1,32 @@
 # Backup and recovery
 
-**Synthetic data only.** This procedure is proven on disposable engines. It has not been used with real data, and no backup storage is qualified yet.
+**Synthetic data only.** This procedure is proven on disposable engines. It has not been used with real data, and no scheduled backup is running.
 
 A backup covers the whole engine: every project, every role and the control catalog. To get one project back, restore the engine somewhere else and copy that project out.
+
+## Where backups live
+
+| Copy | Place | Protects against |
+| --- | --- | --- |
+| Repository | The engine's own server | Mistakes and a broken engine. It keeps working when other storage is offline |
+| First copy | A drive on another machine, updated every five minutes | Loss of the engine's server |
+| Second copy | A folder that the engine's server cannot reach | An intruder on that server |
+
+All three hold the same encrypted files. If both copies are on one drive, losing that drive leaves only the engine and its own repository, so replace the drive at once.
 
 ## Before you start
 
 - Build the engine image: `docker build -t gc-database-engine deploy/engine`. It is PostgreSQL 18.7 with pgBackRest 2.60.1, for Linux x86-64.
 - Run [`deploy/bootstrap.sql`](../deploy/bootstrap.sql), then [`deploy/engine/backup-role.sql`](../deploy/engine/backup-role.sql).
-- Mount the repository at `/backup`, on a different disk from the engine's data.
+- Mount the repository at `/backup`.
 - Mount a private directory at `/run/secrets` with:
   - `pgbackrest.d/key.conf`: the encryption key. Create it once with `gc-recovery new-key`.
   - `backup.pgpass`: one line, `*:*:*:gc_backup:PASSWORD`, mode 0600.
 - Start the engine with `archive_mode=on`, `archive_timeout=60` and `archive_command='pgbackrest --stanza=gc archive-push "%p"'`.
 
-> **Keep a copy of the encryption key away from the backups.** Without the key, no one can read them. With the key and the repository, anyone can.
+> **Save the encryption key in your password vault before the first backup.** Without the key, no one can read the backups. With the key and the repository, anyone can.
+>
+> If the vault runs on the same server as the engine, losing that server takes both. The vault then needs its own backup elsewhere, and its recovery passphrase must be kept outside the vault, on paper for example.
 
 [`scripts/recovery-drill.sh`](../scripts/recovery-drill.sh) shows every mount and option in use.
 
@@ -30,7 +42,33 @@ Run these inside the engine container:
 | `gc-recovery verify` | Any time, to check every file in the repository |
 | `gc-recovery status` | Any time, to list the backups as JSON |
 
-Nothing here runs on a schedule by itself.
+## Run backups on a schedule
+
+[`deploy/backup/gc-database-backup`](../deploy/backup/gc-database-backup) runs on the engine's host. It needs Python 3.11, Docker and no other package.
+
+1. Copy the tool to `~/.local/bin` and [`config.example.json`](../deploy/backup/config.example.json) to `~/.config/gc-database-backup/config.json`, mode 0600. Fill in your own paths and drive.
+2. Claim an empty folder on the backup drive: `gc-database-backup --config FILE enroll`.
+3. Run `backup-full`, then `test-restore`, by hand.
+4. Prove the saved key: save the vault's copy to a private file, run `test-restore --key FILE`, then delete the file.
+5. Copy the [systemd units](../deploy/backup/systemd) to `~/.config/systemd/user` and enable the four timers.
+6. Run `gc-database-backup --config FILE status` at login, or from any monitor. It exits 1 and says why when a backup, a copy or a test restore is late or failed.
+
+| Timer (server time) | Work |
+| --- | --- |
+| Every 5 minutes | `copy` |
+| Monday to Saturday, 02:17 | `backup-incr`, then `copy` |
+| Sunday, 02:17 | `backup-full`, then `copy` |
+| Sunday, 05:17 | `test-restore` |
+
+For the second copy, run `enroll` and a `copy` timer on the machine that holds the drive. Use the first copy as `repository`, and a folder that the engine's server cannot reach.
+
+The copy stops, and changes nothing, when:
+
+- the drive is missing, is a different drive, or is nearly full;
+- the folder is not the one that was enrolled;
+- a finished backup file changed, or most files disappeared from the source.
+
+A stop is reported by `status`. Find the cause before you do anything else: the copy may be the last good one.
 
 ## Undo a mistake
 
@@ -52,7 +90,9 @@ A time before the first backup, or within the second in which it ended, is refus
 5. Send any unfinished operation again with the same operation ID.
 6. Run `gc-recovery backup full`.
 
-Changes made after the last archived WAL file are lost. `archive_timeout` limits that time.
+If the server is gone too, use a copy: make a new repository folder, copy the files from the drive into it, leave out `gc-database-backup.json`, and mount it at `/backup`.
+
+Changes made after the last archived WAL file are lost. From a copy, add the time since the last `copy`. `archive_timeout` limits that time.
 
 ## Results
 

@@ -16,6 +16,7 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - The catalog stores error codes, not engine messages.
 - Backups and archived WAL are encrypted with AES-256. pgBackRest versions before 2.59.3 are refused, because they could create weak keys.
 - The backup role is not a superuser and cannot connect to a project database.
+- Copies go only to an enrolled drive. A changed or mostly missing source never overwrites a good copy.
 
 ## Known limits
 
@@ -29,5 +30,5 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - The `migrate` and `deploy` roles act as the owner, so a migration can read, change or delete everything in its own project, and can grant wider access inside its own project. `verify` reports grants to PUBLIC and objects with another owner, not every possible grant.
 - Backups are encrypted; the engine's own data directory is not.
 - Anyone with the backup key and the repository can read every project. Losing the key makes every backup useless.
-- AES-CBC hides backup contents but does not prove who wrote them. Someone who can write to the repository could replace files.
+- AES-CBC hides backup contents but does not prove who wrote them. Someone who can write to the repository could replace files. The copy detects a changed file only if the size differs, or in the weekly test restore.
 - There is no TLS transport, and no audit log protected from the operator.

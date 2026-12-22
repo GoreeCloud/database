@@ -17,6 +17,7 @@ You need Linux, Docker, and Go 1.27.5 or later.
 ```sh
 go test ./...            # unit tests; no engine needed
 scripts/engine-test.sh   # all tests on a disposable PostgreSQL 18.7
+python3 deploy/backup/test_backup.py  # test the backup copy rules
 scripts/recovery-drill.sh  # destroy engines and restore them; about two minutes
 ```
 
