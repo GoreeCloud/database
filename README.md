@@ -8,7 +8,7 @@ GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family
 
 ## What works today
 
-`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). A [data API](docs/DATA-API.md) serves declared tables on a private socket, with access decided per person; it is tested with a stand-in for GoreeCloud Identity. The web Studio and the other platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
+`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). A [data API](docs/DATA-API.md) serves declared tables on a private socket, with access decided per person; it is tested with the engine that GoreeCloud Identity is built on, not with the running service. The web Studio and the other platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
 
 ## Test it
 
@@ -18,10 +18,11 @@ You need Linux, Docker, and Go 1.27.5 or later.
 go test ./...            # unit tests; no engine needed
 scripts/engine-test.sh   # all tests on a disposable PostgreSQL 18.7
 python3 deploy/backup/test_backup.py  # test the backup copy rules
+scripts/identity-test.sh   # the data API with a disposable Identity engine
 scripts/recovery-drill.sh  # destroy engines and restore them; about two minutes
 ```
 
-Both scripts start PostgreSQL with no network, behind a private Unix socket, and remove everything at the end. The drill also builds an image, which needs a network.
+The scripts start PostgreSQL with no network, behind a private Unix socket, and remove everything at the end. The Identity engine listens only on this machine. The first run downloads images, and the drill builds one.
 
 ## Use the CLI
 
