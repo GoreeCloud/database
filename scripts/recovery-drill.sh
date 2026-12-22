@@ -205,13 +205,24 @@ cp -p "$work/original" "$victim"
 recovery primary verify >/dev/null || die 'the repaired repository is still reported as damaged'
 
 echo '== Loss of the engine while a project is provisioned'
+# Fixed delays miss the work on a fast machine, so measure it here first, on an
+# engine that has just started, like each engine below.
+start primary rw "${archiving[@]}"
+ready primary || die 'the engine did not restart'
+begin="$(now)"
+gc provision primary --operation "$(uuid)" crash_timing >/dev/null
+span=$(($(now) - begin))
+echo "     provisioning takes $span ms here"
 interrupted=0
-for delay in 0.02 0.04 0.06 0.08 0.10 0.13 0.16 0.20; do
-  project="crash_${delay#0.}"
+for part in 1 2 3 4 5 6 7 8; do
+  project="crash_$part"
+  delay="$(printf '%d.%03d' $((span * part / 9 / 1000)) $((span * part / 9 % 1000)))"
   id="$(uuid)"
+  # Signal the engine directly: docker kill can take longer than the work.
+  engine="$(docker inspect -f '{{.State.Pid}}' "$tag-primary")"
   gc provision primary --operation "$id" "$project" >/dev/null 2>&1 & client=$!
   sleep "$delay"
-  docker kill -s KILL "$tag-primary" >/dev/null
+  kill -KILL "$engine"
   if ! wait "$client"; then interrupted=$((interrupted + 1)); fi
   start primary rw "${archiving[@]}"
   ready primary || die 'the engine did not recover'
@@ -220,7 +231,7 @@ for delay in 0.02 0.04 0.06 0.08 0.10 0.13 0.16 0.20; do
   gc verify primary "$project" >/dev/null || die "$project has drift"
   echo "     killed after ${delay}s: $step, then completed"
 done
-[ "$interrupted" -ge 2 ] || die "only $interrupted of 8 kills interrupted the work; the timing needs adjustment"
+[ "$interrupted" -ge 4 ] || die "only $interrupted of 8 kills interrupted the work; the timing needs adjustment"
 pass "$interrupted of 8 kills interrupted provisioning, and every project completed"
 
 echo '== Total loss of the engine under load'
@@ -244,7 +255,7 @@ read -r kept kept_at < <(sql primary postgres "SELECT id || ' ' || extract(epoch
 [ "$(sql primary postgres 'SELECT count(*) = max(id) FROM beat')" = t ] || die 'there is a gap in the restored rows'
 lost="$(python3 -c 'import sys; a,b=map(float,sys.argv[1:]); print(f"{max(0.0,a-b):.1f}")' "$acked_at" "$kept_at")"
 python3 -c 'import sys; sys.exit(float(sys.argv[1]) > float(sys.argv[2]) + 3)' "$lost" "$ARCHIVE_TIMEOUT" || die "lost $lost s of data; the limit is $ARCHIVE_TIMEOUT s plus archiving time"
-for p in family photos crash_20; do gc verify primary "$p" >/dev/null || die "$p has drift"; done
+for p in family photos crash_8; do gc verify primary "$p" >/dev/null || die "$p has drift"; done
 gc provision primary --operation "$(uuid)" after_loss >/dev/null
 recovery primary backup full >/dev/null
 pass 'the replacement engine serves every project, accepts new work and makes new backups'
