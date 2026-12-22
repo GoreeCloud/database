@@ -23,9 +23,12 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Recovery from a killed engine | The drill kills PostgreSQL at eight points around provisioning; every project completes |
 | Replacement of a destroyed engine | The drill measures recovery time and lost changes; see [results](RECOVERY.md#results) |
 
+| Copies on other storage | Ten tests cover wrong, missing and full drives, unfinished backups, expiry, and suspicious sources |
+| Automatic test restore | The drill restores from the copy, verifies every project, and refuses a damaged copy or a wrong key |
+
 ## Limits
 
 - The drill kills the engine process. A power failure, which can also lose data that a disk had not saved, is not tested.
-- Backups have no schedule, no alert, and no qualified storage.
+- The backup schedule has not run in daily use. `status` reports problems; nothing sends a message yet.
 - Only recovery has been measured. Query performance has not.
 - See [known security limits](../SECURITY.md#known-limits).

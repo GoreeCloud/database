@@ -9,6 +9,10 @@ root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/gc-database-drill.XXXXXX")"
 tag="gc-drill-$(basename "$work" | tr -cd 'A-Za-z0-9' | tr 'A-Z' 'a-z')"
 image="$tag:local"
+# The drill copies backups to another mounted file system. Set these to try real
+# storage; it uses only a new folder there and removes it.
+drive="${GC_DRILL_MOUNT:-/dev/shm}"
+elsewhere="${GC_DRILL_FOLDER:-$drive}/$tag"
 readonly ARCHIVE_TIMEOUT=5 # Seconds. This bounds data loss on a quiet engine.
 
 cleanup() {
@@ -19,7 +23,7 @@ cleanup() {
   fi
   docker ps -aq --filter "label=$tag" | xargs -r docker rm -f >/dev/null 2>&1 || true
   docker image rm -f "$image" >/dev/null 2>&1 || true
-  rm -rf -- "$work"
+  rm -rf -- "$work" "$elsewhere"
 }
 trap cleanup EXIT
 
@@ -241,6 +245,38 @@ for p in family photos crash_20; do gc verify primary "$p" >/dev/null || die "$p
 gc provision primary --operation "$(uuid)" after_loss >/dev/null
 recovery primary backup full >/dev/null
 pass 'the replacement engine serves every project, accepts new work and makes new backups'
+echo '== Scheduled operations and a copy on other storage'
+python3 - "$work" "$tag" "$image" "$drive" "$elsewhere" <<'PY'
+import json, sys
+work, tag, image, drive, elsewhere = sys.argv[1:]
+mount = [line.split() for line in open("/proc/mounts") if line.split()[1] == drive][-1]
+json.dump({"state": f"{work}/state", "repository": f"{work}/repo", "container": f"{tag}-primary", "image": image,
+           "secrets": f"{work}/secrets", "scratch": work, "tool": f"{work}/gc-database",
+           "copy": {"mount": drive, "fstype": mount[2], "source": mount[0], "path": elsewhere, "min_free_bytes": 1000000000},
+           "max_age_hours": {"backup": 26, "copy": 1, "test-restore": 192}}, open(f"{work}/backup.json", "w"))
+PY
+operate() { python3 -B "$root/deploy/backup/gc-database-backup" --config "$work/backup.json" "$@"; }
+must_fail 'status before the first run' 'has never succeeded' operate status
+operate enroll >/dev/null
+operate backup-full >/dev/null
+sql primary gc_photos "INSERT INTO app.note (body) VALUES ('newest change')"
+archived primary
+operate backup-incr >/dev/null
+copied="$(operate copy)"
+tested="$(operate test-restore)"
+operate status | grep -q '^GoreeCloud Database backup OK$' || die 'status reports a problem after good runs'
+pass "backups ran, were copied, and restored from the copy: $tested"
+cp "$work/secrets/pgbackrest.d/key.conf" "$work/key-from-vault.conf"
+operate test-restore --key "$work/key-from-vault.conf" >/dev/null || die 'the saved key does not restore the copy'
+"${box[@]}" --rm --entrypoint gc-recovery "$image" new-key > "$work/other-key.conf"
+must_fail 'a restore with another key' 'docker run failed' operate test-restore --key "$work/other-key.conf"
+victim="$(find "$elsewhere/backup" -type f -path '*/bundle/*' -size +200k | head -n 1)"
+printf 'DAMAGED!' | dd of="$victim" bs=1 seek=100000 conv=notrunc status=none
+must_fail 'a damaged copy' 'is damaged' operate test-restore
+must_fail 'status after a failed test' 'test-restore: last run failed' operate status
+rm "$elsewhere/gc-database-backup.json"
+must_fail 'a copy folder that was replaced' 'not enrolled' operate copy
+echo "     $copied"
 printf 'MEASURED {"database_bytes":%s,"recovery_seconds":%s,"committed_rows":%s,"restored_rows":%s,"lost_seconds":%s,"archive_timeout_seconds":%s}\n' \
   "$size" "$(python3 -c 'import sys; print(int(sys.argv[1])/1000)' "$took")" "$acked" "$kept" "$lost" "$ARCHIVE_TIMEOUT"
 echo 'DRILL PASSED'

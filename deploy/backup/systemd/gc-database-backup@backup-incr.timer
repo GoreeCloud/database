@@ -1,0 +1,9 @@
+[Unit]
+Description=GoreeCloud Database backup-incr schedule
+
+[Timer]
+OnCalendar=Mon..Sat *-*-* 02:17
+Persistent=true
+
+[Install]
+WantedBy=timers.target

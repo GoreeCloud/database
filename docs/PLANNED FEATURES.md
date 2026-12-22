@@ -4,7 +4,7 @@ Nothing on this page is built. Order and gates are in the [roadmap](ROADMAP.md).
 
 | Feature | Depends on | Accepted when |
 | --- | --- | --- |
-| Scheduled backups with alerts | Qualified backup storage | A missed or failed backup raises an alert, and a regular test restore passes |
+| Backup messages | A GoreeCloud notification service | A missed or failed backup sends a message without a login |
 | Automatic data API | Qualified PostgREST, Identity | Row-level security denies access across users and projects |
 | Remote administration API | Identity | Missing, expired and wrong-scope tokens are refused |
 | Database Studio | GoreeCloud UI contract | Keyboard and screen-reader workflows pass on the real interface |
