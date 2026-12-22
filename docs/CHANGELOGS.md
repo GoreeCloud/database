@@ -6,6 +6,7 @@
 
 - Added `gc-database-backup`: scheduled backups, checked copies to other storage, automatic test restores, and a status report for late or failed work.
 - Added systemd timers and an example configuration. Nothing is installed or enabled by default.
+- A storage error during a copy is now reported by name, and the next copy continues.
 
 ### 2026-12-22: backup and recovery
 

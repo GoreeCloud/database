@@ -105,7 +105,7 @@ class Backup:
                 result["problem"] = str(problem)
                 raise
             except BaseException as problem:
-                result["problem"] = type(problem).__name__
+                result["problem"] = getattr(problem, "strerror", None) or type(problem).__name__
                 raise
             finally:
                 result["seconds"] = round(time.monotonic() - begin, 1)
@@ -175,8 +175,9 @@ class Backup:
         target = self.target / name
         target.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
         temporary = target.with_name(f".partial-{target.name}")
+        temporary.unlink(missing_ok=True)  # Some storage cannot rewrite an existing file.
         h = hashlib.sha256()
-        with open(self.source / name, "rb") as r, open(temporary, "wb", opener=lambda p, f: os.open(p, f, 0o600)) as w:
+        with open(self.source / name, "rb") as r, open(temporary, "xb", opener=lambda p, f: os.open(p, f, 0o600)) as w:
             while block := r.read(1 << 20):
                 h.update(block)
                 w.write(block)
@@ -374,6 +375,10 @@ def main():
     except Refused as problem:
         print(f"gc-database-backup: {problem}", file=sys.stderr)
         return 3
+    except OSError as problem:
+        # Storage can fail at any moment. The next copy continues from here.
+        print(f"gc-database-backup: {problem.strerror}: {problem.filename}", file=sys.stderr)
+        return 1
 
 
 if __name__ == "__main__":
