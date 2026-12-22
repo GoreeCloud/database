@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with a stand-in for Identity, not with the running Identity service. No client is registered and no scope is approved yet.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with a disposable Keycloak 26.8.4, the engine that GoreeCloud Identity is built on, but not with the running Identity service. No client is registered and no scope is approved yet.
 
 ## Share a table
 

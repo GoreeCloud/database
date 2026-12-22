@@ -10,6 +10,8 @@ In use in the engine image, unmodified: pgBackRest v2.60.1 (MIT), installed from
 
 In use as an unmodified Go module dependency: GoreeCloud Identity's `integrations/oidc/accesstoken` at commit 008e471539d1 (Apache 2.0). It is first-party and brings go-jose v4.1.9 (Apache 2.0). Reviewed 2026-12-22 with govulncheck.
 
+Used only by a test: the official Keycloak 26.8.4 image (Apache 2.0), pinned by digest. It is not distributed.
+
 ## Not adopted
 
 **PostgREST v16.8** (MIT), reviewed 2026-12-22. It is maintained and its license is clear. It was not adopted because the API is the product here: GoreeCloud builds its own products, and wrapping another one does not count. It also works from the opposite default, where every table granted to a role is served whether or not row-level security is on. It remains a useful reference for behavior.

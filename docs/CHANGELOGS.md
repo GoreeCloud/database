@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-22: Identity engine test
+
+- Added `scripts/identity-test.sh` and a hosted check. It runs the data API with a disposable Keycloak 26.8.4 and client records from GoreeCloud Identity's generator.
+
 ### 2026-12-22: data API
 
 - Added `serve`: a data API on a private Unix socket. See [Data API](DATA-API.md).

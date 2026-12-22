@@ -8,12 +8,12 @@ All six apply. None is complete, so this project cannot reach Anchor.
 | --- | --- | --- |
 | GoreeCloud UI | Database Studio design and accessibility | Planned |
 | GoreeCloud Mesh | API registration and orchestration, never direct engine ports | Planned |
-| GoreeCloud Identity | Authorization of every remote request | Built into the data API with Identity's own module; tested with a stand-in, not with the running service |
+| GoreeCloud Identity | Authorization of every remote request | Built into the data API with Identity's own module; tested with a disposable copy of its engine, not with the running service |
 | Open Sync | Offline SQLite clients and conflict handling | Planned |
 | Wardveil | Vulnerability and security monitoring | Planned |
 | GoreeShield | Data classification, consent, retention and deletion | Planned |
 
-The data API follows Identity's [service access token contract](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md): audience `database-api`, scopes `database.rows.read` and `database.rows.write`, and an online check for every request. The scopes are proposals until the founder approves them.
+The data API follows Identity's [service access token contract](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md): audience `database-api`, scopes `database.rows.read` and `database.rows.write`, and an online check for every request. The scopes are proposals until the founder approves them. The test's client records come from Identity's own generator.
 
 For administration, the engine file on the operator's own machine is the only authority. The tool refuses any environment except `synthetic-development`.
 

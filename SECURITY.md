@@ -25,7 +25,7 @@ Report a vulnerability to the maintainer through a private channel, not a public
 ## Known limits
 
 - **The administration commands have no caller authorization.** Anyone who can read the engine file can use every command.
-- **The data API has not been used with the running Identity service.** Its tests use a stand-in that follows the same contract.
+- **The data API has not been used with the running Identity service.** Its tests use a stand-in for the many refusals, and the real engine for sign-in, revocation, sign-out and disabled accounts.
 - The API trusts the policies that a project writes. A policy of `USING (true)` shows every row to every allowed application.
 - The API's login can read any row if someone uses it outside the API and sets the caller name. Protect its credential file.
 - The API has no rate limit.
