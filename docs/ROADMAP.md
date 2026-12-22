@@ -1,9 +1,11 @@
 # Roadmap
 
-1. Foundation: source and license audits; immutable pins; initial repository; offline Go plan and tests.
-2. Core: PostgreSQL, PostgREST, privileged metadata adapter behind verified Identity; scoped API, synthetic CRUD and migrations.
-3. Recovery and security: pgBackRest, WAL, independent restore, RLS tests and quotas before real data.
-4. Original Studio using qualified GoreeCloud UI; accessible table/schema/policy and SQL workflows.
-5. Realtime, vector and pooling; conditional storage and GraphQL; portable migrations.
-6. Six MIPS integrations, end-to-end tests, performance, release lifecycle.
-No dates or released features claimed; Plane owns actionable obligations.
+No dates are set. Open work is tracked in the private GoreeCloud Task Projects records.
+
+1. **Foundation: in progress.** The planner is done. Source, license and build audits of PostgREST and Postgres Meta are open.
+2. **Durable control plane: in progress.** Reservation, provisioning, verification, passwords and rollback work on a synthetic engine. Project migrations are open.
+3. **Recovery before real data.** Backup, continuous WAL archiving and an independent restore, with measured results.
+4. **Authorized API.** Needs a qualified GoreeCloud Identity contract.
+5. **Database Studio.** Needs a qualified GoreeCloud UI contract.
+6. **Advanced services.** Realtime, vector search and pooling, each after a measured need.
+7. **Release qualification.** All six platform integrations, performance and failure tests, a supply-chain audit, and founder acceptance.
