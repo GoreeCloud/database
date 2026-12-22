@@ -65,7 +65,7 @@ func (m *Manager) Rollback(ctx context.Context, id, project string) (Operation, 
 
 func (j job) beginRollback(ctx context.Context, tx pgx.Tx, id string) (Operation, error) {
 	project := j.plan.Project
-	op, known, err := resume(ctx, tx, id, "rollback", project)
+	op, known, err := resume(ctx, tx, id, "rollback", project, "")
 	if known || err != nil {
 		return op, err
 	}
@@ -92,20 +92,23 @@ func (j job) beginRollback(ctx context.Context, tx pgx.Tx, id string) (Operation
 	return Operation{ID: id, Kind: "rollback", Project: project, State: "running", Step: "reserved", Attempts: 1}, err
 }
 
-// contents counts everything a person could have put in the database.
+// contents counts everything a person could have put in the database. The
+// migration history that provisioning creates does not count.
 const contents = `
 	WITH user_schema AS (SELECT oid, nspname FROM pg_namespace
 		WHERE nspname <> 'information_schema' AND nspname !~ '^pg_')
-	SELECT (SELECT count(*) FROM pg_class WHERE relnamespace IN (SELECT oid FROM user_schema))
+	SELECT (SELECT count(*) FROM pg_class JOIN user_schema s ON s.oid = relnamespace
+	           WHERE NOT (nspname = 'gc_meta' AND relname IN ('migration', 'migration_pkey')))
 	     + (SELECT count(*) FROM pg_proc WHERE pronamespace IN (SELECT oid FROM user_schema))
-	     + (SELECT count(*) FROM pg_type WHERE typnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_type JOIN user_schema s ON s.oid = typnamespace
+	           WHERE NOT (nspname = 'gc_meta' AND typname IN ('migration', '_migration')))
 	     + (SELECT count(*) FROM pg_operator WHERE oprnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_collation WHERE collnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_ts_config WHERE cfgnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_ts_dict WHERE dictnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_publication)
 	     + (SELECT count(*) FROM pg_foreign_server)
-	     + (SELECT count(*) FROM user_schema WHERE nspname NOT IN ('app', 'public'))
+	     + (SELECT count(*) FROM user_schema WHERE nspname NOT IN ('app', 'public', 'gc_meta'))
 	     + (SELECT count(*) FROM pg_extension WHERE extname <> 'plpgsql')
 	     + (SELECT count(*) FROM pg_largeobject_metadata)`
 

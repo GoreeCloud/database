@@ -11,6 +11,8 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - The roles of one project cannot connect to another project, the control catalog, `postgres` or `template1`.
 - Passwords are random, expire after at most 90 days, and go only to a new file with mode 0600. The engine receives a SCRAM verifier, not the password.
 - Revoking a login also ends its open sessions.
+- Migrations run on a project login that is locked at all other times. Tests try to reach the service role, another project, server files and server programs from a migration.
+- A project that rewrites its own migration history is detected before the next migration, and nothing it wrote runs as the service role.
 - The catalog stores error codes, not engine messages.
 
 ## Known limits
@@ -18,6 +20,9 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - **There is no caller authorization.** Anyone who can read the engine file can use every command. GoreeCloud Identity must be qualified before a remote API or real data.
 - `gc_provisioner` administers every project role. Someone who holds its password can regain access to every project, so protect it like a superuser password.
 - PostgreSQL shows the names of all databases and roles to every login. Do not put private information in a project name.
+- A login can change its own password, but not its expiry date.
+- If a migration grants access to PUBLIC, `migrate` reports it only after the change is committed.
+- If the tool is killed during `migrate`, the deploy login stays open for up to one hour, with a password nobody has. `verify` reports it, and the next `migrate` closes it.
 - Timeouts are defaults that a session can change. Connection limits are enforced.
-- `migrate` acts as the owner, so it can grant wider access inside its own project. `verify` reports grants to PUBLIC and objects with another owner, not every possible grant.
+- The `migrate` and `deploy` roles act as the owner, so a migration can read, change or delete everything in its own project, and can grant wider access inside its own project. `verify` reports grants to PUBLIC and objects with another owner, not every possible grant.
 - There is no backup, encryption at rest, TLS transport, or audit log protected from the operator.

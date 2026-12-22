@@ -345,7 +345,7 @@ func TestForeignNamesAreNeverAdopted(t *testing.T) {
 	if _, err := m.Rollback(t.Context(), newID(), "swapped"); !errors.Is(err, ErrCollision) {
 		t.Errorf("dropped a role without our marker: %v", err)
 	}
-	if n := names(t, "swapped"); n != 4 {
+	if n := names(t, "swapped"); n != 5 {
 		t.Errorf("roles were removed: %d left", n)
 	}
 }
@@ -365,7 +365,7 @@ func TestVerifyReportsDrift(t *testing.T) {
 		"membership":       {su, "GRANT gc_drift_owner TO gc_drift_app", "REVOKE gc_drift_owner FROM gc_drift_app", "member gc_drift_app of gc_drift_owner"},
 		"broad membership": {su, "GRANT pg_read_all_data TO gc_drift_reader", "REVOKE pg_read_all_data FROM gc_drift_reader", "of pg_read_all_data"},
 		"setting":          {su, "ALTER ROLE gc_drift_app IN DATABASE gc_drift SET statement_timeout = 0", "ALTER ROLE gc_drift_app IN DATABASE gc_drift SET statement_timeout = '30s'", "statement_timeout=0"},
-		"connection limit": {su, "ALTER DATABASE gc_drift CONNECTION LIMIT -1", "ALTER DATABASE gc_drift CONNECTION LIMIT 20", "limit=-1"},
+		"connection limit": {su, "ALTER DATABASE gc_drift CONNECTION LIMIT -1", "ALTER DATABASE gc_drift CONNECTION LIMIT 24", "limit=-1"},
 		"schema grant":     {inside, "GRANT CREATE ON SCHEMA app TO gc_drift_app", "REVOKE CREATE ON SCHEMA app FROM gc_drift_app", "gc_drift_app may CREATE"},
 		"public table":     {inside, "CREATE TABLE app.open (id int); ALTER TABLE app.open OWNER TO gc_drift_owner; GRANT SELECT ON app.open TO PUBLIC", "DROP TABLE app.open", "app.open open to PUBLIC"},
 		"foreign owner":    {inside, "CREATE TABLE app.odd (id int)", "DROP TABLE app.odd", "app.odd owned by postgres"},
@@ -444,6 +444,7 @@ func TestRollbackCountsEveryKindOfObject(t *testing.T) {
 		{"CREATE TEXT SEARCH DICTIONARY app.y (TEMPLATE = simple)", "DROP TEXT SEARCH DICTIONARY app.y"},
 		{"CREATE PUBLICATION p", "DROP PUBLICATION p"},
 		{"CREATE SCHEMA extra", "DROP SCHEMA extra"},
+		{"CREATE TABLE gc_meta.hidden (id int)", "DROP TABLE gc_meta.hidden"},
 		{"SELECT lo_create(4242)", "SELECT lo_unlink(4242)"},
 	} {
 		change := func(sql string) {
@@ -510,7 +511,7 @@ func TestCredentialLifecycle(t *testing.T) {
 	if _, err := m.IssueCredential(t.Context(), "creds", "app", time.Hour, path); err == nil {
 		t.Error("overwrote an existing file")
 	}
-	for _, role := range []string{"owner", "", "gc_provisioner"} {
+	for _, role := range []string{"owner", "deploy", "", "gc_provisioner"} {
 		if _, err := m.IssueCredential(t.Context(), "creds", role, time.Hour, filepath.Join(dir, "x")); err == nil {
 			t.Errorf("issued a login for role %q", role)
 		}
@@ -527,6 +528,7 @@ func TestCredentialLifecycle(t *testing.T) {
 		t.Error("a replaced password still works")
 	}
 	conn := connectAs(t, m, current, "gc_creds")
+	deny(t, conn, insufficientPrivilege, "ALTER ROLE gc_creds_app VALID UNTIL 'infinity'", "ALTER ROLE gc_creds_app CONNECTION LIMIT -1")
 	if err := m.RevokeCredential(t.Context(), "creds", "app"); err != nil {
 		t.Fatal(err)
 	}
@@ -567,14 +569,14 @@ func TestUnsafeEnginesAreRefused(t *testing.T) {
 	if err := catalog.QueryRow(t.Context(), "SELECT digest FROM control.schema_migrations WHERE version = 1").Scan(&digest); err != nil {
 		t.Fatal(err)
 	}
-	allow(t, catalog, "UPDATE control.schema_migrations SET digest = 'altered'")
+	allow(t, catalog, "UPDATE control.schema_migrations SET digest = 'altered' WHERE version = 1")
 	if _, err := m.Provision(t.Context(), newID(), "unsafe"); !errors.Is(err, ErrNotInitialized) {
 		t.Errorf("an altered catalog was accepted: %v", err)
 	}
 	if err := m.Init(t.Context()); !errors.Is(err, ErrNotInitialized) {
 		t.Errorf("init repaired an altered catalog: %v", err)
 	}
-	if _, err := catalog.Exec(t.Context(), "UPDATE control.schema_migrations SET digest = $1", digest); err != nil {
+	if _, err := catalog.Exec(t.Context(), "UPDATE control.schema_migrations SET digest = $1 WHERE version = 1", digest); err != nil {
 		t.Fatal(err)
 	}
 	if err := m.Init(t.Context()); err != nil {

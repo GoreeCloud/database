@@ -37,6 +37,8 @@ Synthetic development engine only (all need --engine FILE):
   init                                           create or upgrade the control catalog
   provision --operation UUID PROJECT             create an isolated database; repeatable
   verify PROJECT                                 compare the engine with the plan
+  migrate --operation UUID --dir DIR PROJECT     apply pending migrations; repeatable
+  history PROJECT                                list applied migrations
   status --operation UUID                        show one operation
   issue --role ROLE --output FILE [--ttl 24h] PROJECT
                                                  write a new password to a private file
@@ -55,8 +57,8 @@ func main() {
 }
 
 type options struct {
-	engine, operation, confirm, role, output string
-	ttl                                      time.Duration
+	engine, operation, confirm, role, output, dir string
+	ttl                                           time.Duration
 }
 
 // command lists the options a command requires and whether it takes a project.
@@ -88,6 +90,16 @@ var commands = map[string]command{
 			err = errDrift
 		}
 		return map[string]any{"project": project, "differences": drift}, err
+	}},
+	"migrate": {[]string{"operation", "dir"}, true, func(ctx context.Context, m *control.Manager, o options, project string) (any, error) {
+		set, err := control.LoadMigrations(o.dir)
+		if err != nil {
+			return nil, err
+		}
+		return m.Migrate(ctx, o.operation, project, set)
+	}},
+	"history": {nil, true, func(ctx context.Context, m *control.Manager, _ options, project string) (any, error) {
+		return m.History(ctx, project)
 	}},
 	"status": {[]string{"operation"}, false, func(ctx context.Context, m *control.Manager, o options, _ string) (any, error) {
 		return m.Status(ctx, o.operation)
@@ -139,7 +151,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	needs := append([]string{"engine"}, c.flags...)
 	for _, name := range c.flags {
 		set.StringVar(map[string]*string{
-			"operation": &o.operation, "confirm": &o.confirm, "role": &o.role, "output": &o.output,
+			"operation": &o.operation, "confirm": &o.confirm, "role": &o.role, "output": &o.output, "dir": &o.dir,
 		}[name], name, "", "")
 	}
 	if args[0] == "issue" {
@@ -175,7 +187,11 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		fmt.Fprintln(stderr, err)
 		return exitRefused
 	}
-	ctx, cancel := context.WithTimeout(ctx, 2*time.Minute)
+	limit := 2 * time.Minute
+	if args[0] == "migrate" {
+		limit = time.Hour
+	}
+	ctx, cancel := context.WithTimeout(ctx, limit)
 	defer cancel()
 	result, err := c.run(ctx, control.New(config), o, project)
 	if err == nil {

@@ -9,15 +9,19 @@ import (
 	"github.com/jackc/pgx/v5"
 )
 
-const projectSchema = "app"
+const (
+	projectSchema = "app"
+	metaSchema    = "gc_meta" // The project's own migration history.
+)
 
 // Enforced limits. A role can raise its own timeouts, but not these.
 const (
-	databaseConnections = 20
+	databaseConnections = 24
 	ownerConnections    = 0
 	migrateConnections  = 2
 	appConnections      = 12
 	readerConnections   = 4
+	deployConnections   = 2
 )
 
 func connectionLimit(purpose string) int {
@@ -28,14 +32,19 @@ func connectionLimit(purpose string) int {
 		return appConnections
 	case "reader":
 		return readerConnections
+	case "deploy":
+		return deployConnections
 	}
 	return ownerConnections
 }
 
+// changesSchema reports whether a role may switch to the project owner.
+func changesSchema(purpose string) bool { return purpose == "migrate" || purpose == "deploy" }
+
 // roleSettings are per-database session defaults, not a security boundary.
 func roleSettings(purpose string) []string {
 	statement := "30s"
-	if purpose == "migrate" {
+	if changesSchema(purpose) {
 		statement = "15min"
 	}
 	return []string{
@@ -54,7 +63,7 @@ type job struct {
 
 func (j job) service() string { return j.m.engine.User }
 
-// Provision creates one isolated project database and its four roles. The same
+// Provision creates one isolated project database and its roles. The same
 // operation ID can be sent again after any failure and never provisions twice.
 func (m *Manager) Provision(ctx context.Context, id, project string) (Operation, error) {
 	plan, err := provision.Preview(project)
@@ -107,7 +116,7 @@ func (m *Manager) Provision(ctx context.Context, id, project string) (Operation,
 // reserve records the request and every engine name before the engine changes.
 func (j job) reserve(ctx context.Context, tx pgx.Tx, id string) (Operation, error) {
 	project := j.plan.Project
-	op, known, err := resume(ctx, tx, id, "provision", project)
+	op, known, err := resume(ctx, tx, id, "provision", project, "")
 	if known || err != nil {
 		return op, err
 	}
@@ -200,7 +209,7 @@ func (j job) createRoles(ctx context.Context) error {
 		}
 		// Migrations must switch to the owner explicitly; nothing is inherited.
 		return execAll(ctx, tx,
-			"GRANT "+ident(j.plan.OwnerRole)+" TO "+ident(j.plan.MigrationRole)+" WITH ADMIN FALSE, INHERIT FALSE, SET TRUE",
+			"GRANT "+ident(j.plan.OwnerRole)+" TO "+ident(j.plan.MigrationRole)+", "+ident(j.plan.DeployRole)+" WITH ADMIN FALSE, INHERIT FALSE, SET TRUE",
 			j.assumeOwner())
 	})
 }
@@ -249,8 +258,8 @@ func (j job) seal(ctx context.Context) error {
 	db := ident(j.plan.Database)
 	return j.asOwner(ctx, j.conn,
 		"REVOKE ALL ON DATABASE "+db+" FROM PUBLIC",
-		fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s, %s, %s, %s", db,
-			ident(j.plan.MigrationRole), ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole), ident(j.service())),
+		fmt.Sprintf("GRANT CONNECT ON DATABASE %s TO %s, %s, %s, %s, %s", db,
+			ident(j.plan.MigrationRole), ident(j.plan.ApplicationRole), ident(j.plan.ReaderRole), ident(j.plan.DeployRole), ident(j.service())),
 		"ALTER DATABASE "+db+" WITH ALLOW_CONNECTIONS true")
 }
 
@@ -270,7 +279,11 @@ func (j job) createSchema(ctx context.Context) error {
 		in+" GRANT SELECT, INSERT, UPDATE, DELETE ON TABLES TO "+app,
 		in+" GRANT SELECT ON TABLES TO "+reader,
 		in+" GRANT USAGE, SELECT ON SEQUENCES TO "+app,
-		in+" GRANT EXECUTE ON FUNCTIONS TO "+app)
+		in+" GRANT EXECUTE ON FUNCTIONS TO "+app,
+		"CREATE SCHEMA IF NOT EXISTS "+metaSchema,
+		"CREATE TABLE IF NOT EXISTS "+metaSchema+`.migration (
+			version integer PRIMARY KEY, name text NOT NULL, digest text NOT NULL,
+			applied_at timestamptz NOT NULL DEFAULT now())`)
 }
 
 func (j job) applySettings(ctx context.Context) error {
@@ -279,7 +292,7 @@ func (j job) applySettings(ctx context.Context) error {
 		for _, r := range roleNames(j.plan)[1:] {
 			alter := "ALTER ROLE " + ident(r[1]) + prefix
 			statement := "'30s'"
-			if r[0] == "migrate" {
+			if changesSchema(r[0]) {
 				statement = "'15min'"
 			}
 			if err := execAll(ctx, tx,

@@ -34,6 +34,9 @@ var (
 	ErrNotEmpty           = errors.New("project database contains objects; rollback never deletes data")
 	ErrBusy               = errors.New("project database has active sessions")
 	ErrEngineRefused      = errors.New("engine failed preflight")
+	ErrLocked             = errors.New("another operation for this project is running; try again")
+	ErrMigrationChanged   = errors.New("an applied migration was edited, renamed or removed; restore the file and add a new migration")
+	ErrHistoryMismatch    = errors.New("the project's migration history does not match the catalog")
 	ErrNotInitialized     = errors.New("control catalog is missing or does not match this build; run init")
 )
 
@@ -42,7 +45,7 @@ func Refused(err error) bool {
 	return slices.ContainsFunc([]error{
 		ErrInvalidOperation, ErrOperationConflict, ErrOperationClosed, ErrOperationOpen, ErrOperationUnknown,
 		ErrOperationExhausted, ErrProjectExists, ErrProjectUnknown, ErrProjectNotReady, ErrCollision,
-		ErrNotEmpty, ErrBusy, ErrEngineRefused, ErrNotInitialized,
+		ErrNotEmpty, ErrBusy, ErrLocked, ErrMigrationChanged, ErrHistoryMismatch, ErrEngineRefused, ErrNotInitialized,
 	}, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 
@@ -143,7 +146,13 @@ func (m *Manager) Init(ctx context.Context) error {
 		return err
 	}
 	defer closeConn(conn)
-	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error { return m.migrate(ctx, tx) })
+	return pgx.BeginFunc(ctx, conn, func(tx pgx.Tx) error {
+		all, err := loadMigrations()
+		if err != nil {
+			return err
+		}
+		return m.upgrade(ctx, tx, all)
+	})
 }
 
 type migration struct {
@@ -172,7 +181,8 @@ func loadMigrations() ([]migration, error) {
 	return all, nil
 }
 
-func (m *Manager) migrate(ctx context.Context, tx pgx.Tx) error {
+// upgrade brings the control catalog to the given schema.
+func (m *Manager) upgrade(ctx context.Context, tx pgx.Tx, all []migration) error {
 	err := execAll(ctx, tx,
 		"REVOKE ALL ON SCHEMA public FROM PUBLIC",
 		"CREATE SCHEMA IF NOT EXISTS control",
@@ -180,10 +190,6 @@ func (m *Manager) migrate(ctx context.Context, tx pgx.Tx) error {
 			version integer PRIMARY KEY, digest text NOT NULL, applied_at timestamptz NOT NULL DEFAULT now())`)
 	if err != nil {
 		return fmt.Errorf("prepare control catalog: %w", err)
-	}
-	all, err := loadMigrations()
-	if err != nil {
-		return err
 	}
 	applied, err := appliedDigests(ctx, tx)
 	if err != nil {
@@ -271,6 +277,10 @@ func lock(ctx context.Context, conn *pgx.Conn, project string, shared bool) erro
 		call = "pg_advisory_lock_shared"
 	}
 	if _, err := conn.Exec(ctx, "SELECT "+call+"($1::int, hashtext($2))", advisoryClass, project); err != nil {
+		var pg *pgconn.PgError
+		if errors.As(err, &pg) && pg.Code == "55P03" {
+			return ErrLocked
+		}
 		return fmt.Errorf("wait for project lock: %w", err)
 	}
 	return nil
@@ -306,7 +316,7 @@ func readOperation(ctx context.Context, q querier, id string) (Operation, error)
 }
 
 // resume continues a known operation ID, or reports that the ID is new.
-func resume(ctx context.Context, tx pgx.Tx, id, kind, project string) (op Operation, known bool, err error) {
+func resume(ctx context.Context, tx pgx.Tx, id, kind, project, request string) (op Operation, known bool, err error) {
 	op, err = readOperation(ctx, tx, id)
 	if errors.Is(err, ErrOperationUnknown) {
 		return op, false, nil
@@ -314,8 +324,12 @@ func resume(ctx context.Context, tx pgx.Tx, id, kind, project string) (op Operat
 	if err != nil {
 		return op, false, err
 	}
+	var earlier string
+	if err := tx.QueryRow(ctx, `SELECT request FROM control.operations WHERE id = $1::uuid`, id).Scan(&earlier); err != nil {
+		return op, false, fmt.Errorf("read operation: %w", err)
+	}
 	switch {
-	case op.Kind != kind || op.Project != project:
+	case op.Kind != kind || op.Project != project || earlier != request:
 		return op, true, ErrOperationConflict
 	case op.State == "superseded":
 		return op, true, ErrOperationClosed
@@ -340,12 +354,20 @@ type step struct {
 // errLost marks a simulated crash: nothing may be recorded after it.
 var errLost = errors.New("process lost")
 
+// checkpoint is where a test can fail an operation or lose the process.
+func (m *Manager) checkpoint(name string) error {
+	if m.fault == nil {
+		return nil
+	}
+	return m.fault(name)
+}
+
 // run executes idempotent steps and records progress after each one.
 func (m *Manager) run(ctx context.Context, conn *pgx.Conn, op *Operation, steps []step) error {
 	for _, s := range steps {
 		err := s.run(ctx)
-		if err == nil && m.fault != nil {
-			err = m.fault(s.name)
+		if err == nil {
+			err = m.checkpoint(s.name)
 		}
 		if errors.Is(err, errLost) {
 			return err
@@ -368,6 +390,10 @@ func (m *Manager) recordFailure(ctx context.Context, conn *pgx.Conn, op *Operati
 	code := "internal"
 	var pg *pgconn.PgError
 	switch {
+	case errors.Is(cause, ErrHistoryMismatch):
+		code = "history_mismatch"
+	case errors.Is(cause, ErrMigrationChanged):
+		code = "migration_changed"
 	case errors.As(cause, &pg):
 		code = pg.Code
 	case errors.Is(cause, ErrCollision):
@@ -391,6 +417,7 @@ func roleNames(p provision.Plan) [][2]string {
 	return [][2]string{
 		{"owner", p.OwnerRole}, {"migrate", p.MigrationRole},
 		{"app", p.ApplicationRole}, {"reader", p.ReaderRole},
+		{"deploy", p.DeployRole},
 	}
 }
 

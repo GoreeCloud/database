@@ -2,6 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-22: project migrations
+
+- Added `migrate` and `history`.
+- Added a `deploy` role and a `gc_meta` schema to every project. **Breaking:** projects made by an earlier build lack them. Roll them back and provision them again. No earlier build was released.
+- Added catalog migration 0002. Run `init` once to upgrade an existing catalog; its records are kept.
+- A command that waits too long for another operation is now refused with a clear message.
+- Tests now run one package at a time, because some weaken the shared engine on purpose.
+
 ### 2026-12-22: durable control plane
 
 - Added a control catalog with name reservation and resumable operations.

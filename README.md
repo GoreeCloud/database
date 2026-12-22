@@ -8,7 +8,7 @@ GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family
 
 ## What works today
 
-`gc-database` creates isolated project databases, checks them for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. The web Studio, data APIs, backup and all platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
+`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. The web Studio, data APIs, backup and all platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
 
 ## Test it
 
@@ -46,7 +46,19 @@ Every other command needs a private engine file (mode 0600) that you create:
 3. Create the catalog: `gc-database init --engine engine.json`
 4. Create a project: `gc-database provision --engine engine.json --operation "$(uuidgen)" family_notes`
 
+5. Apply schema changes: `gc-database migrate --engine engine.json --operation "$(uuidgen)" --dir migrations family_notes`
+
 Keep the operation ID. If a command fails or is interrupted, send the same ID again and it continues. Run `gc-database help` for every command and exit code.
+
+### Write migrations
+
+Put files named `0001_create_notes.sql`, `0002_add_tags.sql` and so on in one directory. Numbers start at 0001 and have no gaps.
+
+- Each file runs in one transaction. If any statement fails, the whole file is undone and later files do not run.
+- Do not edit, rename or remove a file after it was applied. Add a new one instead.
+- Do not use `BEGIN`, `COMMIT` or `ROLLBACK`. They are refused.
+- Statements that cannot run in a transaction, such as `CREATE INDEX CONCURRENTLY` and `VACUUM`, are not supported.
+- To correct a file that failed, edit it and use a new operation ID.
 
 ## Documents
 
