@@ -1,6 +1,7 @@
 """Tests of the copy and status logic. They need no engine and no Docker."""
 
 import datetime
+import errno
 import importlib.machinery
 import importlib.util
 import json
@@ -11,6 +12,7 @@ import subprocess
 import sys
 import tempfile
 import unittest
+import unittest.mock
 
 HERE = pathlib.Path(__file__).parent
 loader = importlib.machinery.SourceFileLoader("gc_database_backup", str(HERE / "gc-database-backup"))
@@ -131,6 +133,29 @@ class CopyTest(unittest.TestCase):
         self.refuse("disappeared")
         shutil.rmtree(self.work / "repo")
         self.refuse("not a backup repository")
+
+    def test_storage_failure_during_a_copy_is_reported_and_recovered(self):
+        self.b.enroll()
+        self.b.copy()
+        self.put("backup/gc/20261225-010101F/backup.manifest", b"new")
+        self.put("backup/gc/20261225-010101F/bundle/1", b"new")
+        self.put("backup/gc/backup.info", b"index 2")
+        real, calls = os.fsync, []
+
+        def fail(fd):
+            if "bundle" in os.readlink(f"/proc/self/fd/{fd}"):
+                calls.append(fd)
+                raise OSError(errno.EIO, os.strerror(errno.EIO))
+            real(fd)
+
+        with unittest.mock.patch.object(module.os, "fsync", fail), self.assertRaises(OSError):
+            self.b.copy()
+        self.assertEqual(len(calls), 1)
+        self.assertEqual(self.copied()["backup/gc/backup.info"], b"index 1", "the index lists a backup that did not arrive")
+        self.assertEqual(self.b.status(), ["copy: last run failed: Input/output error"])
+        self.b.copy()
+        self.assertEqual(self.copied(), self.original())
+        self.assertEqual(self.b.status(), [])
 
     def test_wrong_storage_is_refused(self):
         self.refuse("not enrolled")
