@@ -18,8 +18,8 @@ import (
 	"github.com/jackc/pgx/v5/pgxpool"
 )
 
-// Scopes proposed to Identity. They need the founder's approval before any real
-// client can be registered with them.
+// Scopes that Identity issues for this service. The founder approved them on
+// December 22, 2026.
 const (
 	ReadScope  = "database.rows.read"
 	WriteScope = "database.rows.write"

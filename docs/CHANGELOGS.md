@@ -2,9 +2,14 @@
 
 ## Unreleased
 
+### 2026-12-22: development engine
+
+- Added `scripts/start-development-engine.sh` and `deploy/engine/compose.yaml`: one long-running engine for synthetic data, with no network, a memory limit and continuous encrypted backups.
+- Recorded the approval of the scopes `database.rows.read` and `database.rows.write`.
+
 ### 2026-12-22: steadier recovery drill
 
-- The drill now measures how long provisioning takes and spreads its eight kills over that time. Before, fixed delays could miss the work on a fast machine. At least four kills must interrupt it, not two.
+- The drill now measures how long provisioning takes, aims earlier after a kill that came too late, and goes on until at least four of eight or more kills have interrupted the work. Before, fixed delays could miss it on a fast machine.
 
 ### 2026-12-22: Identity engine test
 

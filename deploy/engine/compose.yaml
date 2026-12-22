@@ -1,0 +1,48 @@
+# One development engine for synthetic data. It has no network; programs on this
+# host reach it through a private Unix socket. Start it with
+# scripts/start-development-engine.sh, which sets every variable.
+name: goreecloud-database-development
+services:
+  engine:
+    image: ${GC_ENGINE_IMAGE:?}
+    container_name: goreecloud-database-development-engine
+    restart: unless-stopped
+    network_mode: none
+    user: ${GC_ENGINE_USER:?}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 768m
+    memswap_limit: 768m
+    cpus: 2
+    pids_limit: 256
+    stop_grace_period: 60s
+    tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    volumes:
+      - ${GC_ENGINE_HOME:?}/data:/var/lib/postgresql
+      - ${GC_ENGINE_HOME:?}/socket:/var/run/postgresql
+      - ${GC_ENGINE_HOME:?}/repository:/backup
+      - ${GC_ENGINE_SECRETS:?}:/run/secrets:ro
+    environment:
+      POSTGRES_PASSWORD_FILE: /run/secrets/superuser
+      POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256
+    command:
+      - -c
+      - listen_addresses=
+      - -c
+      - archive_mode=on
+      - -c
+      - wal_level=replica
+      - -c
+      - archive_timeout=60
+      - -c
+      - archive_command=pgbackrest --stanza=gc archive-push "%p"
+    healthcheck:
+      test: [CMD, pg_isready, -q, -U, postgres, -h, /var/run/postgresql]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}

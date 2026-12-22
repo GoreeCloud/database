@@ -205,17 +205,21 @@ cp -p "$work/original" "$victim"
 recovery primary verify >/dev/null || die 'the repaired repository is still reported as damaged'
 
 echo '== Loss of the engine while a project is provisioned'
-# Fixed delays miss the work on a fast machine, so measure it here first, on an
-# engine that has just started, like each engine below.
+# How long the work takes differs between machines, and between runs on one
+# machine. Start from a measured time, then aim earlier after a kill that came
+# too late and later after one that came before the work began. Go on until
+# enough kills have hit an operation that was recorded and not finished.
 start primary rw "${archiving[@]}"
 ready primary || die 'the engine did not restart'
 begin="$(now)"
 gc provision primary --operation "$(uuid)" crash_timing >/dev/null
 span=$(($(now) - begin))
 echo "     provisioning takes $span ms here"
-interrupted=0
-for part in 1 2 3 4 5 6 7 8; do
-  project="crash_$part"
+interrupted=0 kills=0
+while [ "$kills" -lt 8 ] || { [ "$interrupted" -lt 4 ] && [ "$kills" -lt 32 ]; }; do
+  part=$((kills % 8 + 1))
+  kills=$((kills + 1))
+  project="crash_$kills"
   delay="$(printf '%d.%03d' $((span * part / 9 / 1000)) $((span * part / 9 % 1000)))"
   id="$(uuid)"
   # Signal the engine directly: docker kill can take longer than the work.
@@ -223,16 +227,21 @@ for part in 1 2 3 4 5 6 7 8; do
   gc provision primary --operation "$id" "$project" >/dev/null 2>&1 & client=$!
   sleep "$delay"
   kill -KILL "$engine"
-  if ! wait "$client"; then interrupted=$((interrupted + 1)); fi
+  wait "$client" || true
   start primary rw "${archiving[@]}"
   ready primary || die 'the engine did not recover'
   step="$(gc status primary --operation "$id" 2>/dev/null | python3 -c 'import json,sys; d=json.load(sys.stdin); print(d["state"], "after", d["step"])' 2>/dev/null || echo 'not recorded')"
+  case "$step" in
+    running*) interrupted=$((interrupted + 1)) ;;
+    succeeded*) span=$((span * part / 9 + 1)) ;;
+    *) span=$((span * 3 / 2)) ;;
+  esac
   gc provision primary --operation "$id" "$project" >/dev/null || die "$project did not resume"
   gc verify primary "$project" >/dev/null || die "$project has drift"
   echo "     killed after ${delay}s: $step, then completed"
 done
-[ "$interrupted" -ge 4 ] || die "only $interrupted of 8 kills interrupted the work; the timing needs adjustment"
-pass "$interrupted of 8 kills interrupted provisioning, and every project completed"
+[ "$interrupted" -ge 4 ] || die "only $interrupted of $kills kills interrupted the work; the timing needs adjustment"
+pass "$interrupted of $kills kills interrupted provisioning, and every project completed"
 
 echo '== Total loss of the engine under load'
 sql primary postgres 'CREATE TABLE beat (id bigint PRIMARY KEY, at timestamptz NOT NULL)'

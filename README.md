@@ -4,7 +4,7 @@ Your data. Your infrastructure. Your control.
 
 GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family applications. It gives each application its own isolated database, separate roles, and short-lived passwords.
 
-**Status: development.** It runs only against a disposable, synthetic engine on the same machine. Do not store real data in it. There is no release, no deployment, and no Anchor status.
+**Status: development.** It runs only against a disposable, synthetic engine on the same machine. Do not store real data in it. There is no release, no production deployment, and no Anchor status.
 
 ## What works today
 
@@ -23,6 +23,10 @@ scripts/recovery-drill.sh  # destroy engines and restore them; about two minutes
 ```
 
 The scripts start PostgreSQL with no network, behind a private Unix socket, and remove everything at the end. The Identity engine listens only on this machine. The first run downloads images, and the drill builds one.
+
+## Run a development engine
+
+[`scripts/start-development-engine.sh`](scripts/start-development-engine.sh) starts one long-running engine for synthetic data. It has no network, a memory limit and continuous encrypted backups. The [recovery guide](docs/RECOVERY.md#run-a-development-engine) lists the steps.
 
 ## Use the CLI
 

@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with a disposable Keycloak 26.8.4, the engine that GoreeCloud Identity is built on, but not with the running Identity service. No client is registered and no scope is approved yet.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with a disposable Keycloak 26.8.4, the engine that GoreeCloud Identity is built on, but not with the running Identity service. No client is registered with that service.
 
 ## Share a table
 
@@ -66,7 +66,7 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 ## Requests
 
-Send `Authorization: Bearer TOKEN` with an Identity access token for the audience `database-api`. Reading needs the scope `database.rows.read`; changing needs `database.rows.write`. Both scopes are proposals until the founder approves them.
+Send `Authorization: Bearer TOKEN` with an Identity access token for the audience `database-api`. Reading needs the scope `database.rows.read`; changing needs `database.rows.write`. The founder approved both on December 22, 2026. They are listed in Identity's [token rules](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md).
 
 | Request | Result |
 | --- | --- |

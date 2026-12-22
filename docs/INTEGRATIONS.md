@@ -13,7 +13,7 @@ All six apply. None is complete, so this project cannot reach Anchor.
 | Wardveil | Vulnerability and security monitoring | Planned |
 | GoreeShield | Data classification, consent, retention and deletion | Planned |
 
-The data API follows Identity's [service access token contract](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md): audience `database-api`, scopes `database.rows.read` and `database.rows.write`, and an online check for every request. The scopes are proposals until the founder approves them. The test's client records come from Identity's own generator.
+The data API follows Identity's [service access token contract](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md): audience `database-api`, scopes `database.rows.read` and `database.rows.write`, and an online check for every request. The founder approved the scopes on December 22, 2026. No GoreeCloud Identity service is running yet, so no client is registered. The test's client records come from Identity's own generator.
 
 For administration, the engine file on the operator's own machine is the only authority. The tool refuses any environment except `synthetic-development`.
 
