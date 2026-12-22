@@ -21,5 +21,6 @@ Until Identity is qualified, the engine file on the operator's own machine is th
 | --- | --- | --- |
 | PostgreSQL | 18.7 or later 18 release | Engine, operated separately and not bundled |
 | pgx | 5.13.0 | Go driver |
+| pgBackRest | 2.60.1; 2.59.3 at least | Backup and restore, inside the engine image |
 
 Candidates that are not used yet are in [IMPORTS.md](../IMPORTS.md).

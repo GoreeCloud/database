@@ -1,0 +1,101 @@
+#!/usr/bin/env bash
+# Guarded backup and restore for one GoreeCloud Database engine. Runs inside the
+# engine image. Backups cover the whole engine: every project and the catalog.
+set -euo pipefail
+umask 077
+
+readonly STANZA=gc MINIMUM=2.59.3 DATA=/var/lib/postgresql/18/docker
+readonly KEY="${PGBACKREST_CONFIG_INCLUDE_PATH:-/run/secrets/pgbackrest.d}/key.conf"
+
+usage() {
+  cat <<'TEXT'
+usage: gc-recovery COMMAND
+
+  new-key                 print a new encryption key file; keep a copy away from the backups
+  setup                   create the backup repository and test WAL archiving
+  backup full|incr        make a backup, then check the whole repository
+  verify                  check every file in the repository
+  status                  describe the backups as JSON
+  restore [--time TIME]   restore into an empty data directory, to the latest point or to
+                          TIME (ISO 8601 with a time zone, such as 2026-12-22T09:30:00Z)
+
+Exit codes: 0 done, 1 failed, 2 usage, 3 refused without change.
+TEXT
+}
+refuse() { echo "gc-recovery: $*" >&2; exit 3; }
+badly() { echo "gc-recovery: $*" >&2; usage >&2; exit 2; }
+rest() { pgbackrest --stanza="$STANZA" "$@"; }
+
+check_version() {
+  local version
+  version="$(pgbackrest version)"
+  version="${version#pgBackRest }"
+  [ "$(printf '%s\n' "$MINIMUM" "$version" | sort -V | head -n 1)" = "$MINIMUM" ] ||
+    refuse "pgBackRest $version is too old; versions before $MINIMUM can create weak encryption keys"
+}
+
+check_key() {
+  [ -f "$KEY" ] || refuse "the encryption key file is missing: $KEY"
+  [ -z "$(find -L "$KEY" -perm /077)" ] || refuse "the encryption key file must have mode 0600"
+  grep -Eq '^repo1-cipher-pass=[A-Za-z0-9+/=]{43,}$' "$KEY" || refuse "the encryption key file has no strong key"
+}
+
+# verify exits 0 even when it finds damage, so its report decides.
+verify() {
+  local report
+  report="$(rest verify --output=text --verbose)" || { echo "$report"; return 1; }
+  echo "$report"
+  grep -q '^status: ok' <<<"$report" || { echo 'gc-recovery: the repository is damaged' >&2; return 1; }
+}
+
+restore() {
+  local -a target=(--type=default)
+  if [ $# -gt 0 ]; then
+    [ $# -eq 2 ] && [ "$1" = --time ] || badly 'restore accepts only --time TIME'
+    [[ "$2" =~ ^[0-9]{4}-[0-9]{2}-[0-9]{2}[T\ ][0-9:.]+(Z|[+-][0-9]{2}(:?[0-9]{2})?)$ ]] || badly 'TIME needs a date, a time and a time zone'
+    local when
+    when="$(date -u -d "$2" '+%F %T.%6N+00')" || badly 'TIME is not valid'
+    target=(--type=time "--target=$when" --target-action=promote)
+  fi
+  mkdir -p "$DATA"
+  chmod 700 "$DATA"
+  [ -z "$(ls -A "$DATA")" ] || refuse 'the data directory is not empty; restore never overwrites an engine'
+  # The restored engine must not write into the repository it came from. An
+  # operator who replaces a lost engine turns archiving on again on purpose.
+  rest "${target[@]}" --archive-mode=off restore
+}
+
+[ $# -gt 0 ] || badly 'a command is required'
+command="$1"
+shift
+case "$command" in
+  help | -h | --help) usage; exit 0 ;;
+  new-key)
+    [ $# -eq 0 ] || badly 'new-key takes no arguments'
+    printf '[global]\nrepo1-cipher-pass=%s\n' "$(openssl rand -base64 48)"
+    exit 0
+    ;;
+  setup | backup | verify | status | restore) check_version; check_key ;;
+  *) badly 'unknown command' ;;
+esac
+case "$command" in
+  setup)
+    [ $# -eq 0 ] || badly 'setup takes no arguments'
+    rest stanza-create
+    rest check
+    ;;
+  backup)
+    [ $# -eq 1 ] && [[ "$1" =~ ^(full|incr)$ ]] || badly 'backup needs full or incr'
+    rest --type="$1" backup
+    verify
+    ;;
+  verify)
+    [ $# -eq 0 ] || badly 'verify takes no arguments'
+    verify
+    ;;
+  status)
+    [ $# -eq 0 ] || badly 'status takes no arguments'
+    rest info --output=json
+    ;;
+  restore) restore "$@" ;;
+esac

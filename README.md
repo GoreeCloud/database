@@ -8,7 +8,7 @@ GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family
 
 ## What works today
 
-`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. The web Studio, data APIs, backup and all platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
+`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). The web Studio, data APIs and all platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
 
 ## Test it
 
@@ -17,9 +17,10 @@ You need Linux, Docker, and Go 1.27.5 or later.
 ```sh
 go test ./...            # unit tests; no engine needed
 scripts/engine-test.sh   # all tests on a disposable PostgreSQL 18.7
+scripts/recovery-drill.sh  # destroy engines and restore them; about two minutes
 ```
 
-The script starts PostgreSQL with no network, in memory, behind a private Unix socket, and removes it at the end.
+Both scripts start PostgreSQL with no network, behind a private Unix socket, and remove everything at the end. The drill also builds an image, which needs a network.
 
 ## Use the CLI
 
@@ -62,6 +63,6 @@ Put files named `0001_create_notes.sql`, `0002_add_tags.sql` and so on in one di
 
 ## Documents
 
-[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Import candidates](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Backup and recovery](docs/RECOVERY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Import candidates](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
 
 Licensed under [Apache 2.0](LICENSE). Dependencies keep their own licenses; see [third-party notices](THIRD-PARTY-NOTICES.md).
