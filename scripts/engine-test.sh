@@ -1,0 +1,66 @@
+#!/usr/bin/env bash
+# Runs the integration tests against a disposable PostgreSQL engine. The engine
+# has no network, keeps its data in memory, and is reachable only by a private
+# Unix socket. It holds synthetic data only.
+set -euo pipefail
+umask 077
+IMAGE="${GC_DATABASE_ENGINE_IMAGE:-postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a4a93ae9e4f01e551c35}"
+root="$(cd "$(dirname "$0")/.." && pwd)"
+work="$(mktemp -d "${TMPDIR:-/tmp}/gc-database-engine.XXXXXX")"
+name="gc-database-test-$(basename "$work" | tr -cd 'A-Za-z0-9')"
+cleanup() {
+  docker rm -f "$name" >/dev/null 2>&1 || true
+  rm -rf -- "$work"
+}
+trap cleanup EXIT INT TERM
+
+mkdir "$work/socket" "$work/secrets"
+for role in superuser provisioner; do
+  head -c 32 /dev/urandom | base64 | tr -d '\n=+/' > "$work/secrets/$role"
+done
+user="$(id -u):$(id -g)"
+docker run -d --name "$name" --network none --user "$user" --read-only \
+  --cap-drop ALL --security-opt no-new-privileges --memory 768m --cpus 2 --pids-limit 256 \
+  --tmpfs "/var/lib/postgresql:rw,nosuid,nodev,mode=0700,uid=$(id -u),gid=$(id -g),size=600m" \
+  --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
+  -v "$work/socket:/var/run/postgresql" -v "$work/secrets:/run/secrets:ro" \
+  -v "$root/deploy/bootstrap.sql:/bootstrap.sql:ro" \
+  -e POSTGRES_PASSWORD_FILE=/run/secrets/superuser \
+  -e POSTGRES_INITDB_ARGS="--auth-local=scram-sha-256 --auth-host=scram-sha-256" \
+  "$IMAGE" -c listen_addresses='' -c log_statement=ddl >/dev/null
+
+ready=
+for _ in $(seq 1 60); do
+  # The image restarts once after its setup, so wait for the final server.
+  docker logs "$name" > "$work/engine.log" 2>&1
+  if grep -q 'PostgreSQL init process complete' "$work/engine.log" &&
+    docker exec "$name" pg_isready -q -U postgres -h /var/run/postgresql; then ready=1; break; fi
+  sleep 1
+done
+[ -n "$ready" ] || { docker logs "$name" >&2; echo 'engine did not start' >&2; exit 1; }
+docker exec "$name" sh -c 'PGPASSWORD="$(cat /run/secrets/superuser)" psql -X -q -h /var/run/postgresql -U postgres \
+  -v provisioner_password="$(cat /run/secrets/provisioner)" -f /bootstrap.sql'
+
+config() {
+  printf '{"environment":"synthetic-development","host":"%s","port":5432,"user":"%s","password_file":"%s"}\n' \
+    "$work/socket" "$1" "$work/secrets/$2"
+}
+config gc_provisioner provisioner > "$work/engine.json"
+config postgres superuser > "$work/superuser.json"
+export GC_DATABASE_TEST_ENGINE="$work/engine.json" GC_DATABASE_TEST_SUPERUSER="$work/superuser.json"
+cd "$root"
+status=0
+go test -count=1 -timeout 5m "$@" ./internal/control/ ./cmd/gc-database/ || status=$?
+# No plaintext password may reach the engine log, even with DDL logging on.
+docker logs "$name" > "$work/engine.log" 2>&1
+for role in superuser provisioner; do
+  if grep -qFf "$work/secrets/$role" "$work/engine.log"; then
+    echo "the $role password reached the engine log" >&2; status=1
+  fi
+done
+if grep "PASSWORD '" "$work/engine.log" | grep -v "PASSWORD 'SCRAM-SHA-256" > "$work/plain.log"; then
+  echo 'a plaintext password reached the engine log' >&2; status=1
+fi
+grep -q "PASSWORD 'SCRAM-SHA-256" "$work/engine.log" || { echo 'DDL logging was not active' >&2; status=1; }
+if [ "$status" -ne 0 ]; then tail -n 60 "$work/engine.log" >&2; fi
+exit "$status"
