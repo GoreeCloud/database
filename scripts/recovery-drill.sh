@@ -272,10 +272,10 @@ operate test-restore --key "$work/key-from-vault.conf" >/dev/null || die 'the sa
 must_fail 'a restore with another key' 'docker run failed' operate test-restore --key "$work/other-key.conf"
 victim="$(find "$elsewhere/backup" -type f -path '*/bundle/*' -size +200k | head -n 1)"
 # Replace the file: some network storage refuses a change inside an existing one.
-cp "$victim" "$work/damaged"
-printf 'DAMAGED!' | dd of="$work/damaged" bs=1 seek=100000 conv=notrunc status=none
+cp "$victim" "$work/damaged-file"
+printf 'DAMAGED!' | dd of="$work/damaged-file" bs=1 seek=100000 conv=notrunc status=none
 rm "$victim"
-cp "$work/damaged" "$victim"
+cp "$work/damaged-file" "$victim"
 must_fail 'a damaged copy' 'is damaged' operate test-restore
 must_fail 'status after a failed test' 'test-restore: last run failed' operate status
 rm "$elsewhere/gc-database-backup.json"
