@@ -25,7 +25,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |
 | Restore to a chosen time | The drill brings back a dropped table on a separate engine, without later changes |
 | Exact restore | The drill compares a full dump of both engines, including roles and grants |
-| Recovery from a killed engine | The drill kills PostgreSQL at eight points around provisioning; every project completes |
+| Recovery from a killed engine | The drill kills PostgreSQL at eight or more moments during provisioning; every project completes |
 | Replacement of a destroyed engine | The drill measures recovery time and lost changes; see [results](RECOVERY.md#results) |
 | Copies on other storage | Eleven tests cover wrong, missing, full and failing drives, unfinished backups, expiry, and suspicious sources |
 | Long-running development engine | Started by a repeatable script on one server, with synthetic data |
