@@ -295,11 +295,23 @@ func start(t *testing.T, project string, change func(*Config)) *fixture {
 	return nil
 }
 
+// send accepts any version. Tests of versions name one with sendIf.
 func (f *fixture) send(method, path, token, body string) (*http.Response, string) {
+	f.t.Helper()
+	if method == "PATCH" || method == "DELETE" {
+		return f.sendIf([]string{"*"}, method, path, token, body)
+	}
+	return f.sendIf(nil, method, path, token, body)
+}
+
+func (f *fixture) sendIf(versions []string, method, path, token, body string) (*http.Response, string) {
 	f.t.Helper()
 	r, err := http.NewRequestWithContext(f.t.Context(), method, "http://api"+path, strings.NewReader(body))
 	if err != nil {
 		f.t.Fatal(err)
+	}
+	if versions != nil {
+		r.Header["If-Match"] = versions
 	}
 	if token != "" {
 		r.Header.Set("Authorization", "Bearer "+token)
@@ -463,8 +475,12 @@ func TestOnlyDeclaredTablesAreServed(t *testing.T) {
 		}
 	}
 	f.want(405, "POST", "/v1/api_tables/note/1", token, `{"title":"x"}`)
-	f.want(405, "DELETE", "/v1/api_tables/note", token, "")
-	f.want(405, "PATCH", "/v1/api_tables/note", token, `{"title":"x"}`)
+	if response, _ := f.sendIf(nil, "DELETE", "/v1/api_tables/note", token, ""); response.StatusCode != 405 {
+		t.Errorf("delete without a key: %d", response.StatusCode)
+	}
+	if response, _ := f.sendIf(nil, "PATCH", "/v1/api_tables/note", token, `{"title":"x"}`); response.StatusCode != 405 {
+		t.Errorf("change without a key: %d", response.StatusCode)
+	}
 }
 
 func TestReadAndWriteRows(t *testing.T) {
@@ -609,6 +625,134 @@ func TestBadRequestsRevealNothing(t *testing.T) {
 		if strings.Contains(log, private) {
 			t.Errorf("the log holds %q", private)
 		}
+	}
+}
+
+func TestChangesNeedTheCurrentVersion(t *testing.T) {
+	f := start(t, "api_version", nil)
+	path, token := "/v1/api_version/note", f.token(t, "person-1", nil)
+	tag := func(response *http.Response) string { return response.Header.Get("ETag") }
+	created, _ := f.send("POST", path, token, `{"id":1,"title":"é \"quoted\" \u2028","extra":{"b":1.50,"a":[null]}}`)
+	first := tag(created)
+	read, _ := f.send("GET", path+"/1", token, "")
+	if len(first) != 66 || tag(read) != first {
+		t.Fatalf("a new row and the same row read back: %q %q", first, tag(read))
+	}
+	for _, partial := range []string{path, path + "/1?select=id,title", path + "/2"} {
+		if response, _ := f.send("GET", partial, token, ""); tag(response) != "" {
+			t.Errorf("%s: a version for something that is not one whole row", partial)
+		}
+	}
+
+	// A change without a version, or with an unclear one, does nothing.
+	for name, versions := range map[string][]string{"none": nil, "two": {first, first}} {
+		want := map[string]int{"none": 428, "two": 400}[name]
+		for _, method := range []string{"PATCH", "DELETE"} {
+			if response, text := f.sendIf(versions, method, path+"/1", token, map[string]string{"PATCH": `{"title":"x"}`}[method]); response.StatusCode != want {
+				t.Errorf("%s %s: %d %s", method, name, response.StatusCode, text)
+			}
+		}
+	}
+	for _, bad := range []string{"", "x", strings.Trim(first, `"`), "W/" + first, first + ", " + first, `"` + strings.ToUpper(first[1:]), first[:60] + `"`, `"*"`} {
+		if response, text := f.sendIf([]string{bad}, "PATCH", path+"/1", token, `{"title":"x"}`); response.StatusCode != 400 || text != failure("invalid_version") {
+			t.Errorf("version %q: %d %s", bad, response.StatusCode, text)
+		}
+	}
+	if response, _ := f.sendIf([]string{first}, "POST", path, token, `{"title":"x"}`); response.StatusCode != 400 {
+		t.Errorf("a version on a new row: %d", response.StatusCode)
+	}
+
+	// The right version works once and gives the next one.
+	changed, text := f.sendIf([]string{first}, "PATCH", path+"/1", token, `{"title":"second"}`)
+	second := tag(changed)
+	if changed.StatusCode != 200 || second == first || second == "" {
+		t.Fatalf("change with the current version: %d %s", changed.StatusCode, text)
+	}
+	for _, method := range []string{"PATCH", "DELETE"} {
+		response, text := f.sendIf([]string{first}, method, path+"/1", token, map[string]string{"PATCH": `{"title":"lost"}`}[method])
+		if response.StatusCode != 412 || text != failure("version_changed") || tag(response) != "" {
+			t.Errorf("%s with an old version: %d %s", method, response.StatusCode, text)
+		}
+	}
+	f.want(200, "GET", path+"/1", token, "", "second")
+
+	// Another person's row stays unknown, whatever version is sent.
+	other := f.token(t, "person-2", nil)
+	for _, version := range []string{first, second} {
+		if response, text := f.sendIf([]string{version}, "PATCH", path+"/1", other, `{"title":"x"}`); response.StatusCode != 404 || text != failure("not_found") {
+			t.Errorf("another person: %d %s", response.StatusCode, text)
+		}
+	}
+
+	// Many changes based on one version arrive together. Exactly one wins, and
+	// only that one is recorded.
+	for round := range 5 {
+		read, _ := f.send("GET", path+"/1", token, "")
+		var group sync.WaitGroup
+		var mu sync.Mutex
+		results := map[int]int{}
+		for n := range 8 {
+			group.Go(func() {
+				response, _ := f.sendIf([]string{tag(read)}, "PATCH", path+"/1", token, fmt.Sprintf(`{"title":"round %d writer %d"}`, round, n))
+				mu.Lock()
+				defer mu.Unlock()
+				results[response.StatusCode]++
+			})
+		}
+		group.Wait()
+		if results[200] != 1 || results[412] != 7 {
+			t.Errorf("round %d: %v", round, results)
+		}
+	}
+
+	// The same, with the second writer certainly waiting for the first.
+	conn, err := f.api.config.ConnectAs(t.Context(), f.api.database, f.api.User, f.api.Password)
+	if err != nil {
+		t.Fatal(err)
+	}
+	defer conn.Close(context.WithoutCancel(t.Context()))
+	read, _ = f.send("GET", path+"/1", token, "")
+	for _, sql := range []string{"BEGIN", "SELECT set_config('gc.caller', '" + f.name() + "#person-1', true)", "UPDATE app.note SET title = 'first writer' WHERE id = 1"} {
+		if _, err := conn.Exec(t.Context(), sql); err != nil {
+			t.Fatal(err)
+		}
+	}
+	late := make(chan int, 1)
+	go func() {
+		response, _ := f.sendIf([]string{tag(read)}, "PATCH", path+"/1", token, `{"title":"late writer"}`)
+		late <- response.StatusCode
+	}()
+	select {
+	case status := <-late:
+		t.Fatalf("the second writer did not wait: %d", status)
+	case <-time.After(time.Second):
+	}
+	if _, err := conn.Exec(t.Context(), "COMMIT"); err != nil {
+		t.Fatal(err)
+	}
+	if status := <-late; status != 412 {
+		t.Errorf("the second writer got %d", status)
+	}
+	f.want(200, "GET", path+"/1", token, "", "first writer")
+
+	last, _ := f.send("GET", path+"/1", token, "")
+	if response, _ := f.sendIf([]string{tag(last)}, "DELETE", path+"/1", token, ""); response.StatusCode != 204 {
+		t.Errorf("delete with the current version: %d", response.StatusCode)
+	}
+	if response, _ := f.sendIf([]string{tag(last)}, "DELETE", path+"/1", token, ""); response.StatusCode != 404 {
+		t.Errorf("delete again: %d", response.StatusCode)
+	}
+
+	// A row that a policy protects from changes looks missing, not changed.
+	f.migrate(`CREATE TABLE app.fixed (id int PRIMARY KEY, title text);
+		ALTER TABLE app.fixed ENABLE ROW LEVEL SECURITY;
+		CREATE POLICY see ON app.fixed FOR SELECT TO gc_api_version_api USING (true);
+		CREATE POLICY never ON app.fixed FOR UPDATE TO gc_api_version_api USING (false);
+		GRANT SELECT, UPDATE ON app.fixed TO gc_api_version_api;
+		INSERT INTO app.fixed VALUES (1, 'synthetic');`)
+	fixed, _ := f.send("GET", "/v1/api_version/fixed/1", token, "")
+	if response, text := f.sendIf([]string{tag(fixed)}, "PATCH", "/v1/api_version/fixed/1", token, `{"title":"x"}`); response.StatusCode != 404 {
+		t.Errorf("protected row: %d %s", response.StatusCode, text)
 	}
 }
 

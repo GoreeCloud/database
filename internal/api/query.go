@@ -3,6 +3,7 @@ package api
 import (
 	"bytes"
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"fmt"
@@ -104,6 +105,28 @@ type call struct {
 	keyed  bool
 	query  url.Values
 	body   []byte
+	// version is the row version a change is based on, or "*" for any.
+	version string
+}
+
+// version names the state of a row as this API shows it. PostgreSQL computes
+// the same value in sameVersion.
+func version(row []byte) string { return fmt.Sprintf("%x", sha256.Sum256(row)) }
+
+// changing is the name of the row being written, where sameVersion needs it.
+const changing = "gc_row"
+
+// sameVersion is true while the row still has version $n. PostgreSQL evaluates
+// it again on the newest row after waiting for another writer, so of two
+// changes based on one version only the first succeeds.
+func (t table) sameVersion(n int) string {
+	var names []string
+	for _, c := range t.columns {
+		if c.readable {
+			names = append(names, changing+"."+c.sql())
+		}
+	}
+	return fmt.Sprintf("encode(sha256(convert_to((SELECT row_to_json(v)::text FROM (SELECT %s) v), 'UTF8')), 'hex') = $%d", strings.Join(names, ", "), n)
 }
 
 // principal is the stable name of a caller that policies compare.
@@ -121,23 +144,29 @@ func parseQuery(raw string) (url.Values, error) {
 	return values, nil
 }
 
-func (c call) run(ctx context.Context, tx pgx.Tx, method string, t table) (int, []byte, error) {
+// run also reports whether the answer is one whole row, which has a version.
+func (c call) run(ctx context.Context, tx pgx.Tx, method string, t table) (status int, body []byte, whole bool, err error) {
 	if method != http.MethodGet && len(c.query) > 0 {
-		return 0, nil, badQuery("query_on_write")
+		return 0, nil, false, badQuery("query_on_write")
 	}
 	switch {
 	case method == http.MethodGet && c.keyed:
-		return c.get(ctx, tx, t)
+		status, body, err = c.get(ctx, tx, t)
+		return status, body, len(c.query) == 0, err
 	case method == http.MethodGet:
-		return c.list(ctx, tx, t)
+		status, body, err = c.list(ctx, tx, t)
+		return status, body, false, err
 	case method == http.MethodPost && !c.keyed:
-		return c.insert(ctx, tx, t)
+		status, body, err = c.insert(ctx, tx, t)
+		return status, body, true, err
 	case method == http.MethodPatch && c.keyed:
-		return c.update(ctx, tx, t)
+		status, body, err = c.update(ctx, tx, t)
+		return status, body, true, err
 	case method == http.MethodDelete && c.keyed:
-		return c.remove(ctx, tx, t)
+		status, body, err = c.remove(ctx, tx, t)
+		return status, body, false, err
 	}
-	return 0, nil, refuse(http.StatusMethodNotAllowed, "method_not_allowed", "key")
+	return 0, nil, false, refuse(http.StatusMethodNotAllowed, "method_not_allowed", "key")
 }
 
 // answerColumns lists the readable columns, or the subset asked for.
@@ -316,22 +345,50 @@ func (c call) update(ctx context.Context, tx pgx.Tx, t table) (int, []byte, erro
 		return 0, nil, err
 	}
 	answer, _ := t.answerColumns("")
+	where, values := c.target(t, string(c.body))
 	return c.change(ctx, tx, t, http.StatusOK, "update",
-		fmt.Sprintf("UPDATE %s SET (%s) = (SELECT %s FROM jsonb_populate_record(NULL::%s, $1::text::jsonb)) WHERE %s = %s RETURNING %s",
-			t.sql(), names, names, t.sql(), t.key.sql(), parameter(2, t.key), answer),
-		string(c.body), c.key)
+		fmt.Sprintf("UPDATE %s AS %s SET (%s) = (SELECT %s FROM jsonb_populate_record(NULL::%s, $1::text::jsonb)) WHERE %s RETURNING %s",
+			t.sql(), changing, names, names, t.sql(), where, answer), values...)
 }
 
 func (c call) remove(ctx context.Context, tx pgx.Tx, t table) (int, []byte, error) {
+	where, values := c.target(t)
 	status, _, err := c.change(ctx, tx, t, http.StatusNoContent, "delete",
-		"DELETE FROM "+t.sql()+" WHERE "+t.key.sql()+" = "+parameter(1, t.key)+" RETURNING "+t.key.sql(), c.key)
+		"DELETE FROM "+t.sql()+" AS "+changing+" WHERE "+where+" RETURNING "+t.key.sql(), values...)
 	return status, nil, err
+}
+
+// target selects the row to change, in the version that the caller named.
+// Values are the parameters that the statement already uses.
+func (c call) target(t table, values ...any) (string, []any) {
+	values = append(values, c.key)
+	where := changing + "." + t.key.sql() + " = " + parameter(len(values), t.key)
+	if c.version != "*" {
+		values = append(values, c.version)
+		where += " AND " + t.sameVersion(len(values))
+	}
+	return where, values
+}
+
+// explain tells a row that has changed from one that is missing. A row that has
+// the expected version was protected by a policy, which looks like missing.
+func (c call) explain(ctx context.Context, tx pgx.Tx, t table) error {
+	c.query = nil
+	if _, row, err := c.get(ctx, tx, t); err != nil {
+		return err
+	} else if version(row) != c.version {
+		return refuse(http.StatusPreconditionFailed, "version_changed", "if_match")
+	}
+	return missing("row")
 }
 
 // change runs one write and records who made it in the same transaction.
 func (c call) change(ctx context.Context, tx pgx.Tx, t table, status int, action, sql string, values ...any) (int, []byte, error) {
 	var row, key string
 	err := tx.QueryRow(ctx, "WITH r AS ("+sql+") SELECT row_to_json(r)::text, r."+t.key.sql()+"::text FROM r", values...).Scan(&row, &key)
+	if errors.Is(err, pgx.ErrNoRows) && c.version != "" && c.version != "*" {
+		return 0, nil, c.explain(ctx, tx, t)
+	}
 	status, body, err := bounded(status, row, err)
 	if err != nil {
 		return 0, nil, err

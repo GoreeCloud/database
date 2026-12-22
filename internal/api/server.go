@@ -2,6 +2,7 @@ package api
 
 import (
 	"context"
+	"crypto/sha256"
 	"encoding/json"
 	"errors"
 	"io"
@@ -70,6 +71,9 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 
 	seen := &request{}
 	status, body, err := s.answer(ctx, w, r, seen)
+	if err != nil {
+		h.Del("ETag")
+	}
 	reason := ""
 	if err != nil {
 		answer := translate(err)
@@ -128,12 +132,15 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 	if c.query, err = parseQuery(r.URL.RawQuery); err != nil {
 		return 0, nil, err
 	}
+	if c.version, err = expectedVersion(r.Header.Values("If-Match"), c.keyed && (r.Method == http.MethodPatch || r.Method == http.MethodDelete)); err != nil {
+		return 0, nil, err
+	}
 	if r.Method == http.MethodPost || r.Method == http.MethodPatch {
 		if c.body, err = readObject(w, r); err != nil {
 			return 0, nil, err
 		}
 	}
-	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{AccessMode: mode}, func(tx pgx.Tx) error {
+	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: mode}, func(tx pgx.Tx) error {
 		// These settings end with the transaction, so a pooled connection never
 		// carries one caller into the next request. An issuer has no '#'.
 		if _, err := tx.Exec(ctx, `SELECT set_config('gc.caller', $1, true), set_config('gc.client', $2, true),
@@ -146,7 +153,10 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			return err
 		}
 		seen.table = t.name
-		status, body, err = c.run(ctx, tx, r.Method, t)
+		var whole bool
+		if status, body, whole, err = c.run(ctx, tx, r.Method, t); whole && err == nil {
+			w.Header().Set("ETag", `"`+version(body)+`"`)
+		}
 		return err
 	})
 	if err != nil {
@@ -181,6 +191,29 @@ func bearer(headers []string) (string, error) {
 		}
 	}
 	return "", refuse(http.StatusUnauthorized, accesstoken.InvalidToken, "no_token")
+}
+
+// expectedVersion reads If-Match. A change must name the version it is based on,
+// or "*" to replace whatever is there on purpose.
+func expectedVersion(headers []string, required bool) (string, error) {
+	if len(headers) == 0 {
+		if required {
+			return "", refuse(http.StatusPreconditionRequired, "version_required", "no_if_match")
+		}
+		return "", nil
+	}
+	if !required || len(headers) > 1 {
+		return "", refuse(http.StatusBadRequest, "invalid_version", "if_match")
+	}
+	if headers[0] == "*" {
+		return "*", nil
+	}
+	tag, opened := strings.CutPrefix(headers[0], `"`)
+	tag, closed := strings.CutSuffix(tag, `"`)
+	if !opened || !closed || len(tag) != 2*sha256.Size || strings.Trim(tag, "0123456789abcdef") != "" {
+		return "", refuse(http.StatusBadRequest, "invalid_version", "if_match")
+	}
+	return tag, nil
 }
 
 func readObject(w http.ResponseWriter, r *http.Request) ([]byte, error) {

@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-22: row versions
+
+- The data API gives each row a version in the `ETag` header. **Breaking:** `PATCH` and `DELETE` now need `If-Match` with that version, or `*`. No application uses the API yet.
+
 ### 2026-12-22: development engine
 
 - Added `scripts/start-development-engine.sh` and `deploy/engine/compose.yaml`: one long-running engine for synthetic data, with no network, a memory limit and continuous encrypted backups.
