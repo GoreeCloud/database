@@ -4,7 +4,6 @@ Nothing on this page is built. Order and gates are in the [roadmap](ROADMAP.md).
 
 | Feature | Depends on | Accepted when |
 | --- | --- | --- |
-| Versioned migrations per project | Control plane | A failed migration leaves the schema unchanged; an altered migration is refused |
 | Backup and point-in-time restore | Qualified pgBackRest | An independent restore matches the source, with measured recovery time |
 | Automatic data API | Qualified PostgREST, Identity | Row-level security denies access across users and projects |
 | Remote administration API | Identity | Missing, expired and wrong-scope tokens are refused |

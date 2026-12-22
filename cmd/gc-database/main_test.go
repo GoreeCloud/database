@@ -41,6 +41,7 @@ func TestUsageErrors(t *testing.T) {
 		{"provision", "--engine", "x", "--operation", testID, "a", "b"},
 		{"provision", "--engine", "x", "--dsn", "postgres://x", "notes"},
 		{"init", "--engine", "x", "extra"},
+		{"migrate", "--engine", "x", "--operation", testID, "notes"},
 		{"issue", "--engine", "x", "--role", "app", "notes"},
 		{"rollback", "--engine", "x", "--operation", testID, "notes"},
 		{"rollback", "--engine", "x", "--operation", testID, "--confirm", "other", "notes"},
@@ -63,7 +64,10 @@ func TestLifecycleOnEngine(t *testing.T) {
 	if engine == "" {
 		t.Skip("no disposable engine; run scripts/engine-test.sh")
 	}
-	file := filepath.Join(t.TempDir(), "app.json")
+	file, dir := filepath.Join(t.TempDir(), "app.json"), t.TempDir()
+	if err := os.WriteFile(filepath.Join(dir, "0001_check.sql"), []byte("SELECT 1"), 0o600); err != nil {
+		t.Fatal(err)
+	}
 	for _, s := range []struct {
 		want int
 		args []string
@@ -73,6 +77,9 @@ func TestLifecycleOnEngine(t *testing.T) {
 		{exitOK, []string{"provision", "--engine", engine, "--operation", testID, "cli_demo"}},
 		{exitOK, []string{"status", "--engine", engine, "--operation", testID}},
 		{exitOK, []string{"verify", "--engine", engine, "cli_demo"}},
+		{exitOK, []string{"migrate", "--engine", engine, "--operation", testID[:35] + "3", "--dir", dir, "cli_demo"}},
+		{exitRefused, []string{"migrate", "--engine", engine, "--operation", testID, "--dir", dir, "cli_demo"}},
+		{exitFailure, []string{"migrate", "--engine", engine, "--operation", testID[:35] + "4", "--dir", t.TempDir(), "cli_demo"}},
 		{exitOK, []string{"issue", "--engine", engine, "--role", "app", "--output", file, "cli_demo"}},
 		{exitFailure, []string{"issue", "--engine", engine, "--role", "owner", "--output", file + "2", "cli_demo"}},
 		{exitOK, []string{"revoke", "--engine", engine, "--role", "app", "cli_demo"}},
@@ -87,6 +94,10 @@ func TestLifecycleOnEngine(t *testing.T) {
 		if raw, _ := json.Marshal(data); strings.Contains(strings.ToLower(string(raw)), `"password"`) {
 			t.Errorf("%v printed a password field", s.args)
 		}
+	}
+	var out, stderr bytes.Buffer
+	if code := run(t.Context(), []string{"history", "--engine", engine, "cli_demo"}, &out, &stderr); code != exitRefused {
+		t.Errorf("history of a removed project: code %d", code)
 	}
 	code, _, _ := call(t, "preflight", "--engine", os.Getenv("GC_DATABASE_TEST_SUPERUSER"))
 	if code != exitRefused {

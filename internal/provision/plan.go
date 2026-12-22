@@ -20,6 +20,7 @@ type Plan struct {
 	MigrationRole   string   `json:"migration_role"`
 	ApplicationRole string   `json:"application_role"`
 	ReaderRole      string   `json:"reader_role"`
+	DeployRole      string   `json:"deploy_role"`
 	Mode            string   `json:"mode"`
 	Steps           []string `json:"steps"`
 }
@@ -38,6 +39,7 @@ func Preview(project string) (Plan, error) {
 		MigrationRole:   "gc_" + project + "_migrate",
 		ApplicationRole: "gc_" + project + "_app",
 		ReaderRole:      "gc_" + project + "_reader",
+		DeployRole:      "gc_" + project + "_deploy",
 		Mode:            "offline-preview",
 		Steps: []string{
 			"Verify project identity, authorization and reserved-name collisions",

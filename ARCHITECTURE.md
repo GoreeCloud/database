@@ -4,12 +4,12 @@
 
 ```
 gc-database (CLI)
-  -> internal/control    catalog, operations, provisioning, verification, rollback
+  -> internal/control    catalog, operations, provisioning, migrations, verification, rollback
   -> internal/engine     guarded connections, preflight, password verifiers
   -> PostgreSQL 18.7+    gc_control catalog + one database per project
 ```
 
-**One database per project.** Project `notes` gets database `gc_notes` and four roles:
+**One database per project.** Project `notes` gets database `gc_notes` and five roles:
 
 | Role | Login | Can do |
 | --- | --- | --- |
@@ -17,12 +17,21 @@ gc-database (CLI)
 | `gc_notes_migrate` | with an issued password | Changes the schema, only after `SET ROLE gc_notes_owner` |
 | `gc_notes_app` | with an issued password | Reads and writes rows, calls functions in schema `app` |
 | `gc_notes_reader` | with an issued password | Reads rows in schema `app` |
+| `gc_notes_deploy` | only while `migrate` runs | Applies migrations as the owner |
 
 **Names are reserved first.** The `gc_control` catalog records the project and all its engine names before the engine changes. A name that already exists is refused, never adopted.
 
 **Every request has an operation ID.** `CREATE DATABASE` cannot run in a transaction, so provisioning is a series of steps that are safe to repeat. The same ID continues an interrupted operation. A finished ID returns its earlier result. One advisory lock per project keeps requests in order and is released if the process dies.
 
 **A database is closed until it is safe.** It is created with connections disabled. PUBLIC access is removed before the first connection is possible.
+
+**A migration runs as the project, never as the service.** A migration file is arbitrary SQL, and `RESET ROLE` returns to the session's own role. On a service session that role administers every project. So `migrate` opens a session for `gc_notes_deploy` with a random password that is never stored, and locks the role again when it ends.
+
+**A migration and its history row commit together.** The row is in the project's own `gc_meta.migration` table. The script runs through PL/pgSQL `EXECUTE`, which refuses transaction commands, so a file cannot commit half of its work.
+
+**The history is kept twice.** A project owner can edit its own table, so the control catalog holds a second copy. If they differ, `migrate` stops. The catalog records each migration before it runs, which tells a lost confirmation apart from tampering.
+
+**The service role never reads a project's tables.** Selecting from a table or view can run code that the project wrote. Inside a project the service role reads system catalogs only.
 
 **Verification only reports.** `verify` compares roles, memberships, grants, limits, settings and ownership with the plan. It never repairs silently.
 

@@ -27,10 +27,11 @@ type Credential struct {
 	ExpiresAt time.Time `json:"expires_at"`
 }
 
-// credentialRole resolves a login purpose. The owner role never receives one.
+// credentialRole resolves a login purpose. The owner never logs in, and the
+// deploy login exists only while migrations run.
 func credentialRole(p provision.Plan, purpose string) (string, error) {
 	for _, r := range roleNames(p)[1:] {
-		if r[0] == purpose {
+		if r[0] == purpose && purpose != "deploy" {
 			return r[1], nil
 		}
 	}
@@ -135,8 +136,12 @@ func (m *Manager) RevokeCredential(ctx context.Context, project, purpose string)
 	}); err != nil {
 		return fmt.Errorf("revoke credential: %w", err)
 	}
-	// Ending another role's session needs its privileges, held only in this
-	// transaction. It runs after the commit so no new session can slip in.
+	return j.endSessions(ctx, role)
+}
+
+// endSessions ends a role's sessions after its login is disabled. That needs the
+// role's privileges, which the service role holds only in this transaction.
+func (j job) endSessions(ctx context.Context, role string) error {
 	return pgx.BeginFunc(ctx, j.conn, func(tx pgx.Tx) error {
 		if _, err := tx.Exec(ctx, "GRANT "+ident(role)+" TO "+ident(j.service())+" WITH INHERIT TRUE, SET FALSE"); err != nil {
 			return fmt.Errorf("end sessions: %w", err)
@@ -150,7 +155,7 @@ func (m *Manager) RevokeCredential(ctx context.Context, project, purpose string)
 			return fmt.Errorf("end sessions: %w", err)
 		}
 		if !ended {
-			return errors.New("login is revoked, but a session did not end in time")
+			return errors.New("login is disabled, but a session did not end in time")
 		}
 		return nil
 	})

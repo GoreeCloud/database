@@ -9,7 +9,9 @@ import (
 )
 
 // Verify compares the engine with the plan and lists every difference. It only
-// reads: a difference is reported, never silently repaired.
+// reads: a difference is reported, never silently repaired. Inside a project it
+// reads system catalogs only, because selecting from a project's own relation
+// could run that project's code as the service role.
 func (m *Manager) Verify(ctx context.Context, project string) ([]string, error) {
 	plan, err := provision.Preview(project)
 	if err != nil {
@@ -47,9 +49,10 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 	}
 	p, service := j.plan, j.service()
 	var names, roles, members, settings []string
+	locked := []string{p.OwnerRole, p.DeployRole} // Deploy opens only during a run.
 	for _, r := range roleNames(p) {
 		login := "-" // Login of the other roles depends on issued credentials.
-		if r[0] == "owner" {
+		if slices.Contains(locked, r[1]) {
 			login = "f"
 		}
 		names = append(names, r[1])
@@ -62,14 +65,16 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 			}
 		}
 	}
-	members = append(members, fmt.Sprintf("member %s of %s admin=f inherit=f set=t", p.MigrationRole, p.OwnerRole))
+	for _, r := range []string{p.MigrationRole, p.DeployRole} {
+		members = append(members, fmt.Sprintf("member %s of %s admin=f inherit=f set=t", r, p.OwnerRole))
+	}
 
 	if err := compare(j.conn, roles, `
 		SELECT format('role %s super=%s createdb=%s createrole=%s replication=%s bypassrls=%s inherit=%s login=%s limit=%s marker=%s',
 		       rolname, rolsuper, rolcreatedb, rolcreaterole, rolreplication, rolbypassrls, rolinherit,
-		       CASE WHEN rolname = $2 THEN CASE WHEN rolcanlogin THEN 't' ELSE 'f' END ELSE '-' END,
+		       CASE WHEN rolname = ANY($2) THEN CASE WHEN rolcanlogin THEN 't' ELSE 'f' END ELSE '-' END,
 		       rolconnlimit, coalesce(shobj_description(oid, 'pg_authid'), ''))
-		  FROM pg_roles WHERE rolname = ANY($1)`, names, p.OwnerRole); err != nil {
+		  FROM pg_roles WHERE rolname = ANY($1)`, names, locked); err != nil {
 		return nil, err
 	}
 	if err := compare(j.conn, members, `
@@ -107,7 +112,7 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 	const explode = `SELECT format('%s: %s may %s%s', object, CASE WHEN grantee = 0 THEN 'PUBLIC' ELSE pg_get_userbyid(grantee) END,
 		privilege_type, CASE WHEN is_grantable THEN ' with grant option' ELSE '' END) FROM `
 	database := acl("database", p.OwnerRole, "CONNECT", "CREATE", "TEMPORARY")
-	for _, r := range []string{p.MigrationRole, p.ApplicationRole, p.ReaderRole, service} {
+	for _, r := range []string{p.MigrationRole, p.ApplicationRole, p.ReaderRole, p.DeployRole, service} {
 		database = append(database, acl("database", r, "CONNECT")...)
 	}
 	if err := compare(j.conn, database, explode+`(SELECT 'database' AS object, a.* FROM pg_database,
@@ -124,9 +129,10 @@ func (j job) drift(ctx context.Context) ([]string, error) {
 		acl("schema app", p.OwnerRole, "CREATE", "USAGE"),
 		acl("schema app", p.ApplicationRole, "USAGE"),
 		acl("schema app", p.ReaderRole, "USAGE"),
+		acl("schema gc_meta", p.OwnerRole, "CREATE", "USAGE"),
 		acl("schema public", "pg_database_owner", "CREATE", "USAGE"))
 	if err := compare(inside, schemas, explode+`(SELECT 'schema ' || nspname AS object, a.* FROM pg_namespace,
-		aclexplode(coalesce(nspacl, acldefault('n', nspowner))) a WHERE nspname IN ('app', 'public'))`); err != nil {
+		aclexplode(coalesce(nspacl, acldefault('n', nspowner))) a WHERE nspname IN ('app', 'public', 'gc_meta'))`); err != nil {
 		return nil, err
 	}
 	defaults := slices.Concat(
