@@ -429,6 +429,39 @@ func TestRollbackRemovesOnlyEmptyProjects(t *testing.T) {
 	mustProvision(t, m, "undo")
 }
 
+func TestRollbackCountsEveryKindOfObject(t *testing.T) {
+	m := manager(t)
+	mustProvision(t, m, "kinds")
+	c := login(t, m, "kinds", "migrate")
+	for _, kind := range [][2]string{
+		{"CREATE SEQUENCE app.s", "DROP SEQUENCE app.s"},
+		{"CREATE VIEW app.v AS SELECT 1", "DROP VIEW app.v"},
+		{"CREATE FUNCTION app.f() RETURNS int LANGUAGE sql RETURN 1", "DROP FUNCTION app.f"},
+		{"CREATE DOMAIN app.d AS text", "DROP DOMAIN app.d"},
+		{"CREATE COLLATION app.c FROM \"C\"", "DROP COLLATION app.c"},
+		{"CREATE OPERATOR app.=== (LEFTARG = int, RIGHTARG = int, FUNCTION = int4eq)", "DROP OPERATOR app.=== (int, int)"},
+		{"CREATE TEXT SEARCH CONFIGURATION app.t (COPY = simple)", "DROP TEXT SEARCH CONFIGURATION app.t"},
+		{"CREATE TEXT SEARCH DICTIONARY app.y (TEMPLATE = simple)", "DROP TEXT SEARCH DICTIONARY app.y"},
+		{"CREATE PUBLICATION p", "DROP PUBLICATION p"},
+		{"CREATE SCHEMA extra", "DROP SCHEMA extra"},
+		{"SELECT lo_create(4242)", "SELECT lo_unlink(4242)"},
+	} {
+		change := func(sql string) {
+			conn := connectAs(t, m, c, "gc_kinds")
+			allow(t, conn, "SET ROLE gc_kinds_owner", sql)
+			closeConn(conn)
+		}
+		change(kind[0])
+		if _, err := m.Rollback(t.Context(), newID(), "kinds"); !errors.Is(err, ErrNotEmpty) {
+			t.Fatalf("rollback ignored %q: %v", kind[0], err)
+		}
+		change(kind[1])
+	}
+	if op, err := m.Rollback(t.Context(), newID(), "kinds"); err != nil || op.State != "succeeded" {
+		t.Fatalf("rollback after cleanup: %+v %v", op, err)
+	}
+}
+
 func TestRollbackFromEveryUnfinishedStep(t *testing.T) {
 	m := manager(t)
 	for i, lost := range provisionSteps {

@@ -99,6 +99,12 @@ const contents = `
 	SELECT (SELECT count(*) FROM pg_class WHERE relnamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_proc WHERE pronamespace IN (SELECT oid FROM user_schema))
 	     + (SELECT count(*) FROM pg_type WHERE typnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_operator WHERE oprnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_collation WHERE collnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_ts_config WHERE cfgnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_ts_dict WHERE dictnamespace IN (SELECT oid FROM user_schema))
+	     + (SELECT count(*) FROM pg_publication)
+	     + (SELECT count(*) FROM pg_foreign_server)
 	     + (SELECT count(*) FROM user_schema WHERE nspname NOT IN ('app', 'public'))
 	     + (SELECT count(*) FROM pg_extension WHERE extname <> 'plpgsql')
 	     + (SELECT count(*) FROM pg_largeobject_metadata)`

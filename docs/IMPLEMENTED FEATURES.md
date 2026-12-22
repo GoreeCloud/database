@@ -11,7 +11,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Repeatable operations | Engine tests replay an ID, reuse it wrongly, and send six requests at once |
 | Recovery after interruption | Engine tests lose the process after each provisioning and rollback step, then resume |
 | Drift report | Engine tests make ten unwanted changes and check that each is reported |
-| Rollback of empty projects only | Engine tests refuse active sessions and stored data, and confirm the data survives |
+| Rollback of empty projects only | Engine tests refuse active sessions, stored data and eleven other kinds of object, and confirm the data survives |
 | Expiring passwords with rotation and revocation | Engine tests; the password verifier is checked against the RFC 7677 example |
 
 ## Limits
