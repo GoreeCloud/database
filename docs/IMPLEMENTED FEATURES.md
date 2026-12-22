@@ -28,12 +28,13 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Recovery from a killed engine | The drill kills PostgreSQL at eight points around provisioning; every project completes |
 | Replacement of a destroyed engine | The drill measures recovery time and lost changes; see [results](RECOVERY.md#results) |
 | Copies on other storage | Eleven tests cover wrong, missing, full and failing drives, unfinished backups, expiry, and suspicious sources |
+| Long-running development engine | Started by a repeatable script on one server, with synthetic data |
 | Automatic test restore | The drill restores from the copy, verifies every project, and refuses a damaged copy or a wrong key |
 
 ## Limits
 
 - The drill kills the engine process. A power failure, which can also lose data that a disk had not saved, is not tested.
-- The backup schedule has not run in daily use. `status` reports problems; nothing sends a message yet.
+- The backup schedule has only just started on one development engine. `status` reports problems; nothing sends a message yet.
 - The data API has further [limits](DATA-API.md#limits).
 - Only recovery has been measured. Query performance has not.
 - See [known security limits](../SECURITY.md#known-limits).

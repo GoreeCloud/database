@@ -1,6 +1,6 @@
 # Backup and recovery
 
-**Synthetic data only.** This procedure is proven on disposable engines. It has not been used with real data, and no scheduled backup is running.
+**Synthetic data only.** This procedure is proven on disposable engines. It has not been used with real data. One development engine uses it on a schedule.
 
 A backup covers the whole engine: every project, every role and the control catalog. To get one project back, restore the engine somewhere else and copy that project out.
 
@@ -13,6 +13,25 @@ A backup covers the whole engine: every project, every role and the control cata
 | Second copy | A folder that the engine's server cannot reach | An intruder on that server |
 
 All three hold the same encrypted files. If both copies are on one drive, losing that drive leaves only the engine and its own repository, so replace the drive at once.
+
+## Run a development engine
+
+[`scripts/start-development-engine.sh`](../scripts/start-development-engine.sh) does everything in the next section. It is safe to repeat, and never replaces a password, a key or data.
+
+1. Build the tool: `go build -trimpath -o ~/.local/bin/gc-database ./cmd/gc-database`
+2. Build the image: `docker build -t gc-database-engine:18.7-2.60.1 deploy/engine`
+3. Make the encryption key, and save a copy in your password vault:
+
+   ```sh
+   (umask 077; mkdir -p ~/.config/gc-database-backup/secrets/pgbackrest.d
+    docker run --rm --network none --entrypoint gc-recovery gc-database-engine:18.7-2.60.1 new-key \
+      > ~/.config/gc-database-backup/secrets/pgbackrest.d/key.conf)
+   ```
+
+4. Run `scripts/start-development-engine.sh`. It prints the engine file to use with `gc-database`.
+5. Continue with [scheduled backups](#run-backups-on-a-schedule).
+
+Stop it with `docker stop goreecloud-database-development-engine`. The data stays in `~/.local/share/goreecloud/database-development`.
 
 ## Before you start
 
