@@ -41,7 +41,7 @@ Restore to a moment before the mistake, on a separate engine. The original keeps
 3. Check it: `gc-database verify --engine restored.json PROJECT`.
 4. Copy the data you need back to the original.
 
-A time before the first backup is refused. If the time is after the last archived change, the engine stops instead of starting. Choose another time.
+A time before the first backup, or within the second in which it ended, is refused. If the time is after the last archived change, the engine stops instead of starting. Choose another time.
 
 ## Replace a lost engine
 

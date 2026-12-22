@@ -128,7 +128,7 @@ echo '== Encrypted backup'
 recovery primary setup
 recovery primary backup full >/dev/null
 sql primary gc_family "INSERT INTO app.note (body) VALUES ('before the mistake')"
-sleep 0.2
+sleep 1.1 # pgBackRest records the end of a backup in whole seconds.
 good_time="$(sql primary postgres "SELECT to_char(clock_timestamp() AT TIME ZONE 'UTC', 'YYYY-MM-DD\"T\"HH24:MI:SS.US\"Z\"')")"
 sleep 0.2
 sql primary gc_family 'DROP TABLE app.note CASCADE'
