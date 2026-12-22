@@ -7,6 +7,7 @@ gc-database (CLI)
   -> internal/control    catalog, operations, provisioning, migrations, verification, rollback
   -> internal/engine     guarded connections, preflight, password verifiers
   -> PostgreSQL 18.7+    gc_control catalog + one database per project
+       -> pgBackRest     encrypted backups and WAL, through gc-recovery
 ```
 
 **One database per project.** Project `notes` gets database `gc_notes` and five roles:
@@ -36,6 +37,8 @@ gc-database (CLI)
 **Verification only reports.** `verify` compares roles, memberships, grants, limits, settings and ownership with the plan. It never repairs silently.
 
 **Rollback never deletes data.** It blocks new sessions, then counts objects, then drops the database only if it is empty.
+
+**Recovery covers the engine, not one project.** A physical backup keeps the catalog and every project at the same moment, so operation IDs still work after a restore. `gc-recovery`, inside the engine image, is a small guard around pgBackRest: it refuses weak versions, open key files and used data directories. A restored engine does not archive until an operator turns it on, so a test restore cannot damage the repository.
 
 ## Decisions
 

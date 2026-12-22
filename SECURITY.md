@@ -14,6 +14,8 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - Migrations run on a project login that is locked at all other times. Tests try to reach the service role, another project, server files and server programs from a migration.
 - A project that rewrites its own migration history is detected before the next migration, and nothing it wrote runs as the service role.
 - The catalog stores error codes, not engine messages.
+- Backups and archived WAL are encrypted with AES-256. pgBackRest versions before 2.59.3 are refused, because they could create weak keys.
+- The backup role is not a superuser and cannot connect to a project database.
 
 ## Known limits
 
@@ -25,4 +27,7 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - If the tool is killed during `migrate`, the deploy login stays open for up to one hour, with a password nobody has. `verify` reports it, and the next `migrate` closes it.
 - Timeouts are defaults that a session can change. Connection limits are enforced.
 - The `migrate` and `deploy` roles act as the owner, so a migration can read, change or delete everything in its own project, and can grant wider access inside its own project. `verify` reports grants to PUBLIC and objects with another owner, not every possible grant.
-- There is no backup, encryption at rest, TLS transport, or audit log protected from the operator.
+- Backups are encrypted; the engine's own data directory is not.
+- Anyone with the backup key and the repository can read every project. Losing the key makes every backup useless.
+- AES-CBC hides backup contents but does not prove who wrote them. Someone who can write to the repository could replace files.
+- There is no TLS transport, and no audit log protected from the operator.

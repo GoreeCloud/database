@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-22: backup and recovery
+
+- Added an engine image with pgBackRest 2.60.1 and the guarded `gc-recovery` command.
+- Added a backup role that is not a superuser.
+- Added a recovery drill to hosted CI. It kills engines during provisioning, restores to a chosen time, and replaces a destroyed engine.
+- Added the [backup and recovery](RECOVERY.md) procedure.
+
 ### 2026-12-22: project migrations
 
 - Added `migrate` and `history`.

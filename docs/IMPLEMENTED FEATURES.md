@@ -17,8 +17,15 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Rollback of empty projects only | Engine tests refuse active sessions, stored data and many other kinds of object, and confirm the data survives |
 | Expiring passwords with rotation and revocation | Engine tests; the password verifier is checked against the RFC 7677 example |
 
+| Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |
+| Restore to a chosen time | The drill brings back a dropped table on a separate engine, without later changes |
+| Exact restore | The drill compares a full dump of both engines, including roles and grants |
+| Recovery from a killed engine | The drill kills PostgreSQL at eight points around provisioning; every project completes |
+| Replacement of a destroyed engine | The drill measures recovery time and lost changes; see [results](RECOVERY.md#results) |
+
 ## Limits
 
-- Interruption tests stop the program between steps. A power loss of the engine itself is not tested.
-- No performance measurement exists.
+- The drill kills the engine process. A power failure, which can also lose data that a disk had not saved, is not tested.
+- Backups have no schedule, no alert, and no qualified storage.
+- Only recovery has been measured. Query performance has not.
 - See [known security limits](../SECURITY.md#known-limits).
