@@ -69,6 +69,6 @@ Put files named `0001_create_notes.sql`, `0002_add_tags.sql` and so on in one di
 
 ## Documents
 
-[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Data API](docs/DATA-API.md) · [Backup and recovery](docs/RECOVERY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Dependency decisions](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
+[Architecture](ARCHITECTURE.md) · [Security](SECURITY.md) · [Data API](docs/DATA-API.md) · [Administration API design](docs/ADMIN-API.md) · [Backup and recovery](docs/RECOVERY.md) · [Roadmap](docs/ROADMAP.md) · [Integrations](docs/INTEGRATIONS.md) · [Objectives](docs/COMPETITIVE-OBJECTIVES.md) · [Changes](docs/CHANGELOGS.md) · [Dependency decisions](IMPORTS.md) · [Contributing](CONTRIBUTING.md)
 
 Licensed under [Apache 2.0](LICENSE). Dependencies keep their own licenses; see [third-party notices](THIRD-PARTY-NOTICES.md).

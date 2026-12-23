@@ -6,7 +6,7 @@ Nothing on this page is built. Order and gates are in the [roadmap](ROADMAP.md).
 | --- | --- | --- |
 | Backup messages | A GoreeCloud notification service | A missed or failed backup sends a message without a login |
 | Data API for real applications | A running Identity service, a registered client, a gateway | The API tests pass against the running Identity service |
-| Remote administration API | Identity | Missing, expired and wrong-scope tokens are refused |
+| Remote administration API, as [designed](ADMIN-API.md) | Founder decisions, a running Identity service, a gateway | Every check in the design passes |
 | Database Studio | GoreeCloud UI contract | Keyboard and screen-reader workflows pass on the real interface |
 | Portable export and import | Control plane | A round trip returns identical data |
 | Quotas and usage limits | Control plane | A project over its limit cannot affect another project |
