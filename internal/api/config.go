@@ -111,18 +111,27 @@ func (c Config) verifier(ctx context.Context) (*accesstoken.Verifier, error) {
 
 // open connects one project and refuses a login with more rights than planned.
 func open(ctx context.Context, name string, p Project) (*project, error) {
-	var c control.Credential
-	if err := serve.Decode(p.CredentialFile, &c); err != nil {
-		return nil, fmt.Errorf("credential of %s: %w", name, err)
-	}
 	plan, err := provision.Preview(name)
 	if err != nil {
 		return nil, err
 	}
-	if c.User != plan.APIRole || c.Database != plan.Database {
-		return nil, fmt.Errorf("credential of %s: it is not this project's api login", name)
+	login := func() (c control.Credential, err error) {
+		if err := serve.Decode(p.CredentialFile, &c); err != nil {
+			return c, fmt.Errorf("credential of %s: %w", name, err)
+		}
+		if c.User != plan.APIRole || c.Database != plan.Database {
+			return c, fmt.Errorf("credential of %s: it is not this project's api login", name)
+		}
+		return c, nil
 	}
-	pool, err := engine.Pool(ctx, c.Host, c.Port, c.Database, c.User, c.Password, poolSize)
+	c, err := login()
+	if err != nil {
+		return nil, err
+	}
+	pool, err := engine.Pool(ctx, c.Host, c.Port, c.Database, c.User, func() (string, error) {
+		c, err := login()
+		return c.Password, err
+	}, poolSize)
 	if err != nil {
 		return nil, fmt.Errorf("open %s: %w", name, err)
 	}

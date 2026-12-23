@@ -179,6 +179,8 @@ def main():
             assert not any(secret in log for secret in ("eyJ", "made up", json.loads((home / "config/login.json").read_text())["password"]))
             passed("the container has one private network, no port, a read-only file system and a log without secrets")
 
+            tool("renew", "--role", "api", "--output", home / "config/login.json", PROJECT)
+            assert ask("GET", rows, tokens[first])[0] == 200
             os.kill(shape["State"]["Pid"], signal.SIGKILL)
             time.sleep(1)
             healthy()
@@ -192,7 +194,7 @@ def main():
                 time.sleep(0.5)
             else:
                 raise AssertionError("did not recover")
-            passed("it comes back after a crash, and refuses everyone while Identity is out of reach")
+            passed("its login is renewed, it comes back after a crash, and it refuses everyone while Identity is out of reach")
 
             found, = json.loads(admin(f"{space}/clients?clientId={first}"))
             admin(f"{space}/clients/{found['id']}", method="PUT", payload={**found, "enabled": False}, expected=(204,))

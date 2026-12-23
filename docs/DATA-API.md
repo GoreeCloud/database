@@ -71,7 +71,7 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 5. Run `gc-database serve --config api.json`
 
-`ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. When the login expires, issue a new one and restart.
+`ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. The login expires after 24 hours unless `--ttl` says otherwise. To [renew it](#renew-the-login), no restart is needed.
 
 ## Run it as a container
 
@@ -87,10 +87,22 @@ The container has no port. Its only network is Identity's private network for se
 - **After a crash** it starts again by itself. It removes the socket that a killed process left behind, but never one that is in use.
 - **Health:** Docker asks the API every 15 seconds without a token and expects a refusal. This shows that the API answers, not that Identity or the engine does.
 - **While Identity is down,** the API refuses everyone, and cannot start.
-- **The login expires.** Issue a new one before then, and run the script again. Nothing does this by itself yet.
+- **The login expires,** so turn on its weekly [renewal](#renew-the-login).
 - **To stop it:** `docker stop goreecloud-database-api-api-1`
 
 `scripts/whole-path-test.sh` tests all of this with a disposable installation of Identity.
+
+## Renew the login
+
+```sh
+gc-database renew --engine engine.json --role api --ttl 720h --output api-login.json family_notes
+```
+
+This gives the login a new password and puts it in the same file. The server reads the file for each new connection, so nothing stops. The old password no longer works.
+
+- **It never turns a login on.** If someone revoked the login, or turned it off through the administration API, the renewal is refused. Use `issue` to turn it on again.
+- **After an interruption,** run it again. Until then, the server cannot open new connections.
+- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. Nothing has turned the timer on yet.
 
 ## Requests
 

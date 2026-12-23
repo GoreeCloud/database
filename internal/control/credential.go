@@ -120,6 +120,62 @@ func (m *Manager) IssueCredential(ctx context.Context, project, purpose string, 
 	return c.ExpiresAt, nil
 }
 
+// RenewCredential gives a login that is in use a new password, and puts it in the
+// same private file. A program that reads the file for each new connection
+// notices nothing. It never turns a login on: one that someone revoked, or that
+// was never issued, is refused.
+func (m *Manager) RenewCredential(ctx context.Context, project, purpose string, ttl time.Duration, path string) (time.Time, error) {
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return time.Time{}, errors.New("cannot open the lock file beside the credential")
+	}
+	defer lock.Close()
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return time.Time{}, ErrLocked
+	}
+	raw, err := engine.ReadPrivate(path)
+	if err != nil {
+		return time.Time{}, fmt.Errorf("credential to renew: %w", err)
+	}
+	var current Credential
+	if json.Unmarshal(raw, &current) != nil {
+		return time.Time{}, errors.New("credential to renew: not a credential file")
+	}
+	j, role, err := m.credentialJob(ctx, project, purpose)
+	if err != nil {
+		return time.Time{}, err
+	}
+	var on bool
+	err = j.conn.QueryRow(ctx, `SELECT rolcanlogin FROM pg_roles WHERE rolname = $1`, role).Scan(&on)
+	closeConn(j.conn)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if current.User != role || current.Database != j.plan.Database {
+		return time.Time{}, ErrOtherCredential
+	}
+	if !on {
+		return time.Time{}, ErrLoginOff
+	}
+	// An interrupted renewal leaves this file. Its password may be the active one,
+	// and this renewal replaces it.
+	next := path + ".next"
+	if err := os.Remove(next); err != nil && !errors.Is(err, os.ErrNotExist) {
+		return time.Time{}, errors.New("cannot remove the file of an interrupted renewal")
+	}
+	expires, err := m.IssueCredential(ctx, project, purpose, ttl, next)
+	if err != nil {
+		return time.Time{}, err
+	}
+	if err := m.checkpoint("renewed"); err != nil {
+		return time.Time{}, err
+	}
+	if err := os.Rename(next, path); err != nil {
+		return time.Time{}, errors.New("the new password is active, but it could not replace the old file; renew again")
+	}
+	return expires, nil
+}
+
 // RevokeCredential disables login for one role and ends its current sessions.
 func (m *Manager) RevokeCredential(ctx context.Context, project, purpose string) error {
 	j, role, err := m.credentialJob(ctx, project, purpose)

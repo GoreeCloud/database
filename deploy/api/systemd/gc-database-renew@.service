@@ -1,0 +1,12 @@
+# User unit. Gives the data API's login for one project a new password, in the
+# file that the API reads. The API keeps running. A login that someone turned off
+# stays off, and this unit then fails.
+[Unit]
+Description=GoreeCloud Database login renewal for %i
+
+[Service]
+Type=oneshot
+ExecStart=%h/.local/bin/gc-database renew --engine %h/.local/share/goreecloud/database-development/engine.json --role api --ttl 720h --output %h/.local/share/goreecloud/database-api/config/%i.json %i
+UMask=0077
+NoNewPrivileges=yes
+TimeoutStartSec=5min

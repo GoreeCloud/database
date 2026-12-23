@@ -5,6 +5,7 @@
 ### 2026-12-23: the data API as a container
 
 - Added `deploy/api` and `scripts/start-data-api.sh`. The container reaches GoreeCloud Identity over Identity's private network for services. It is not running anywhere.
+- Added `gc-database renew`, and a weekly timer for it that nothing has turned on. The data API reads its login file for each new connection, so a renewal needs no restart. A login that was turned off stays off.
 - Added `gc-database probe`, which reports whether an API answers.
 - Fixed: after a crash, an API refused to start because its old socket was still there. It now takes a lock, and removes a leftover socket only when no process uses it.
 - Added `scripts/whole-path-test.sh`. It installs Identity in production mode, a web server, an engine and the container, and tests them together.

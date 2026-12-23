@@ -53,8 +53,9 @@ func harden(cc *pgx.ConnConfig) {
 	cc.RuntimeParams = map[string]string{"application_name": "gc-database", "client_encoding": "UTF8"}
 }
 
-// Pool opens a bounded pool for one role on a local engine.
-func Pool(ctx context.Context, host string, port uint16, database, user, password string, size int32) (*pgxpool.Pool, error) {
+// Pool opens a bounded pool for one role on a local engine. It asks for the
+// password before each new connection, because a renewal may have changed it.
+func Pool(ctx context.Context, host string, port uint16, database, user string, password func() (string, error), size int32) (*pgxpool.Pool, error) {
 	local := Config{Environment: SyntheticDevelopment, Host: host, Port: port, User: user, PasswordFile: "/"}
 	if err := local.validate(); err != nil {
 		return nil, err
@@ -64,8 +65,12 @@ func Pool(ctx context.Context, host string, port uint16, database, user, passwor
 		return nil, errors.New("cannot prepare engine pool")
 	}
 	cc := pc.ConnConfig
-	cc.Host, cc.Port, cc.Database, cc.User, cc.Password = host, port, database, user, password
+	cc.Host, cc.Port, cc.Database, cc.User = host, port, database, user
 	harden(cc)
+	pc.BeforeConnect = func(_ context.Context, cc *pgx.ConnConfig) (err error) {
+		cc.Password, err = password()
+		return err
+	}
 	pc.MaxConns, pc.MinConns, pc.MaxConnIdleTime = size, 0, time.Minute
 	return pgxpool.NewWithConfig(ctx, pc)
 }
