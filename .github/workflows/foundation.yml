@@ -43,6 +43,11 @@ jobs:
           set -o pipefail
           scripts/engine-test.sh -race -v | tee engine.log
           ! grep -E '^\s*--- SKIP' engine.log
+      - name: Right answers under load
+        run: |
+          set -euo pipefail
+          go vet -tags load ./...
+          GC_LOAD_SECONDS=0.3 scripts/load-test.sh
   identity-engine:
     runs-on: ubuntu-latest
     timeout-minutes: 15
