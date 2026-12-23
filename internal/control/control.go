@@ -46,6 +46,7 @@ func Refused(err error) bool {
 		ErrInvalidOperation, ErrOperationConflict, ErrOperationClosed, ErrOperationOpen, ErrOperationUnknown,
 		ErrOperationExhausted, ErrProjectExists, ErrProjectUnknown, ErrProjectNotReady, ErrCollision,
 		ErrNotEmpty, ErrBusy, ErrLocked, ErrMigrationChanged, ErrHistoryMismatch, ErrEngineRefused, ErrNotInitialized, ErrKeepDays,
+		ErrUnknownAction, ErrPlanUnknown, ErrPlanExpired, ErrPlanChanged, ErrTooManyChanges, ErrTooManyProjects,
 	}, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 
@@ -61,15 +62,17 @@ var operationID = regexp.MustCompile(`^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a
 //go:embed migrations/*.sql
 var migrations embed.FS
 
-// Manager runs control operations against one engine. The engine definition file
-// is the only authority here: this build does not authenticate a remote caller.
+// Manager runs control operations against one engine. It trusts its caller: a
+// command on the server, or internal/admin, which identifies a remote person first.
 type Manager struct {
-	engine engine.Config
-	fault  func(step string) error // Test hook that simulates losing the process.
+	// MaxProjects limits what the administration API may create.
+	MaxProjects int
+	engine      engine.Config
+	fault       func(step string) error // Test hook that simulates losing the process.
 }
 
 // New returns a manager for one engine.
-func New(c engine.Config) *Manager { return &Manager{engine: c} }
+func New(c engine.Config) *Manager { return &Manager{MaxProjects: defaultMaxProjects, engine: c} }
 
 // Operation is the durable record of one request.
 type Operation struct {

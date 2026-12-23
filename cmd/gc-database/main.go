@@ -14,6 +14,7 @@ import (
 	"syscall"
 	"time"
 
+	"github.com/GoreeCloud/database/internal/admin"
 	"github.com/GoreeCloud/database/internal/api"
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
@@ -51,6 +52,10 @@ Synthetic development engine only (all need --engine FILE):
 
 Data API, on a private Unix socket:
   serve --config FILE                            answer row requests; see docs/DATA-API.md
+
+Administration API, off unless its file turns it on:
+  serve-admin --config FILE                      let named people manage projects by
+                                                 signing in; see docs/ADMIN-API.md
 
 ROLE is app, reader, migrate or api. Exit codes: 0 done, 1 failed, 2 usage,
 3 refused without change, 4 differences found.
@@ -150,11 +155,11 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		return emit(out, stderr, plan)
 	}
-	if args[0] == "serve" {
+	if run := map[string]func(context.Context, string, io.Writer) error{"serve": api.Serve, "serve-admin": admin.Serve}[args[0]]; run != nil {
 		if len(args) != 3 || args[1] != "--config" {
-			return bad("serve needs --config FILE")
+			return bad(args[0] + " needs --config FILE")
 		}
-		if err := api.Serve(ctx, args[2], stderr); err != nil {
+		if err := run(ctx, args[2], stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitRefused
 		}

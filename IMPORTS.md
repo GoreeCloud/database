@@ -8,7 +8,7 @@ In use in the engine image, unmodified: pgBackRest v2.60.1 (MIT), installed from
 * Version 2.60.2 was released on December 21, 2026 and is not packaged yet. It has no security fixes. Upgrade when the package is available.
 * Barman (GPL 3.0) and WAL-G (Apache 2.0) are the alternatives if the project stops again.
 
-In use as an unmodified Go module dependency: GoreeCloud Identity's `integrations/oidc/accesstoken` at commit 0d35767660b6 (Apache 2.0). It is first-party and brings go-jose v4.1.9 (Apache 2.0). Reviewed 2026-12-23 with govulncheck.
+In use as an unmodified Go module dependency: GoreeCloud Identity's `integrations/oidc/accesstoken` at commit b34719f32472 (Apache 2.0). It is first-party and brings go-jose v4.1.9 (Apache 2.0). Reviewed 2026-12-23 with govulncheck.
 
 In use as an unmodified Go module dependency: `golang.org/x/time` v0.16.0 (BSD 3-Clause), the Go project's own rate limiter.
 

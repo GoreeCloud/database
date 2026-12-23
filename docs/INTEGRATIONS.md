@@ -15,7 +15,7 @@ All six apply. None is complete, so this project cannot reach Anchor.
 
 The data API follows Identity's [service access token contract](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md): audience `database-api`, scopes `database.rows.read` and `database.rows.write`, and an online check for every request. The founder approved the scopes on December 22, 2026. No GoreeCloud Identity service is running yet, so no client is registered. The test's client records come from Identity's own generator.
 
-For administration, the engine file on the operator's own machine is the only authority. The tool refuses any environment except `synthetic-development`.
+The administration API has its own service name, `databaseadmin-api`, and the scopes `databaseadmin.projects.read` and `databaseadmin.projects.write`, approved on December 23, 2026. It is switched off. For the commands, the engine file on the operator's own machine is the only authority. The tool refuses any environment except `synthetic-development`.
 
 ## Third-party components
 

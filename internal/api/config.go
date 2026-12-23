@@ -3,24 +3,19 @@
 package api
 
 import (
-	"bytes"
 	"cmp"
 	"context"
-	"crypto/x509"
-	"encoding/json"
 	"errors"
 	"fmt"
 	"io"
 	"log/slog"
-	"net"
-	"net/http"
-	"os"
 	"path/filepath"
 	"time"
 
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
 	"github.com/GoreeCloud/database/internal/provision"
+	"github.com/GoreeCloud/database/internal/serve"
 	"github.com/GoreeCloud/identity/integrations/oidc/accesstoken"
 	"golang.org/x/time/rate"
 )
@@ -59,24 +54,8 @@ type Project struct {
 	RequestsPerSecond int `json:"requests_per_second,omitempty"`
 }
 
-func decode(path string, into any) error {
-	raw, err := engine.ReadPrivate(path)
-	if err != nil {
-		return err
-	}
-	decoder := json.NewDecoder(bytes.NewReader(raw))
-	decoder.DisallowUnknownFields()
-	if decoder.Decode(into) != nil {
-		return errors.New("invalid or unknown JSON field")
-	}
-	if _, err := decoder.Token(); !errors.Is(err, io.EOF) {
-		return errors.New("unexpected trailing data")
-	}
-	return nil
-}
-
 func loadConfig(path string) (c Config, err error) {
-	if err := decode(path, &c); err != nil {
+	if err := serve.Decode(path, &c); err != nil {
 		return c, fmt.Errorf("API configuration: %w", err)
 	}
 	fail := func(text string) (Config, error) { return Config{}, errors.New("API configuration: " + text) }
@@ -127,31 +106,13 @@ func (c Config) verifier(ctx context.Context) (*accesstoken.Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	key, err := accesstoken.LoadClientKey(c.KeyFile)
-	if err != nil {
-		return nil, errors.New("API configuration: key_file is not a private P-256 key file (mode 0600)")
-	}
-	var roots *x509.CertPool
-	if c.CAFile != "" {
-		pem, err := engine.ReadPrivate(c.CAFile)
-		roots = x509.NewCertPool()
-		if err != nil || !roots.AppendCertsFromPEM(pem) {
-			return nil, errors.New("API configuration: ca_file is not a private PEM file")
-		}
-	}
-	v, err := accesstoken.Connect(ctx, accesstoken.Config{
-		Issuer: c.Issuer, Audience: Audience, Key: key, Callers: callers, RootCAs: roots,
-	})
-	if err != nil {
-		return nil, fmt.Errorf("connect to Identity: %w", err)
-	}
-	return v, nil
+	return serve.Verifier(ctx, serve.Identity{Issuer: c.Issuer, Audience: Audience, KeyFile: c.KeyFile, CAFile: c.CAFile, Callers: callers})
 }
 
 // open connects one project and refuses a login with more rights than planned.
 func open(ctx context.Context, name string, p Project) (*project, error) {
 	var c control.Credential
-	if err := decode(p.CredentialFile, &c); err != nil {
+	if err := serve.Decode(p.CredentialFile, &c); err != nil {
 		return nil, fmt.Errorf("credential of %s: %w", name, err)
 	}
 	plan, err := provision.Preview(name)
@@ -210,37 +171,5 @@ func Serve(ctx context.Context, path string, log io.Writer) error {
 		}
 		s.projects[name] = p
 	}
-	listener, err := listen(c.Socket)
-	if err != nil {
-		return err
-	}
-	server := &http.Server{
-		Handler: s, ReadHeaderTimeout: 5 * time.Second, ReadTimeout: 15 * time.Second,
-		WriteTimeout: 30 * time.Second, IdleTimeout: time.Minute, MaxHeaderBytes: 16 << 10,
-		ErrorLog: slog.NewLogLogger(s.log.Handler(), slog.LevelWarn),
-	}
-	stopped := make(chan error, 1)
-	go func() { stopped <- server.Serve(listener) }()
-	s.log.Info("ready", "projects", len(s.projects))
-	select {
-	case err := <-stopped:
-		return err
-	case <-ctx.Done():
-		drain, cancel := context.WithTimeout(context.WithoutCancel(ctx), 20*time.Second)
-		defer cancel()
-		return server.Shutdown(drain)
-	}
-}
-
-// listen never replaces a file that is there, so two processes cannot share a
-// socket path by accident. Its directory must be private to this user.
-func listen(path string) (net.Listener, error) {
-	info, err := os.Stat(filepath.Dir(path))
-	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
-		return nil, errors.New("the socket directory must exist with mode 0700")
-	}
-	if _, err := os.Lstat(path); err == nil {
-		return nil, errors.New("the socket path already exists; stop the other process or remove a leftover socket")
-	}
-	return net.Listen("unix", path)
+	return serve.Run(ctx, s, c.Socket, s.log, 30*time.Second)
 }

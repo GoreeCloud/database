@@ -13,6 +13,7 @@ import (
 	"strings"
 	"time"
 
+	"github.com/GoreeCloud/database/internal/serve"
 	"github.com/GoreeCloud/identity/integrations/oidc/accesstoken"
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
@@ -109,9 +110,9 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		w.Header().Set("Allow", "GET, POST, PATCH, DELETE")
 		return 0, nil, refuse(http.StatusMethodNotAllowed, "method_not_allowed", "method")
 	}
-	token, err := bearer(r.Header.Values("Authorization"))
-	if err != nil {
-		return 0, nil, err
+	token, ok := serve.Bearer(r)
+	if !ok {
+		return 0, nil, refuse(http.StatusUnauthorized, accesstoken.InvalidToken, "no_token")
 	}
 	caller, err := s.verify(ctx, token, scope)
 	if err != nil {
@@ -190,16 +191,6 @@ func splitPath(u *url.URL) []string {
 		parts[i] = value
 	}
 	return parts
-}
-
-// bearer accepts one header in the usual form. A token anywhere else is ignored.
-func bearer(headers []string) (string, error) {
-	if len(headers) == 1 {
-		if kind, token, ok := strings.Cut(headers[0], " "); ok && strings.EqualFold(kind, "Bearer") && token != "" && !strings.ContainsAny(token, " ,") {
-			return token, nil
-		}
-	}
-	return "", refuse(http.StatusUnauthorized, accesstoken.InvalidToken, "no_token")
 }
 
 // expectedVersion reads If-Match. A change must name the version it is based on,

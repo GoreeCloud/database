@@ -157,7 +157,7 @@ func TestLoad(t *testing.T) {
 	defer conn.Close(context.WithoutCancel(t.Context()))
 	// Rows of different people are mixed, as they would be in use.
 	for _, sql := range []string{
-		fmt.Sprintf(`INSERT INTO app.plain (owner, title, body) SELECT '%s#person-' || n %% %d, 'Synthetic note ' || n, repeat('synthetic ', 20) FROM generate_series(1, %d) n`, f.name(), loadPeople, loadPeople*loadRows),
+		fmt.Sprintf(`INSERT INTO app.plain (owner, title, body) SELECT '%s#person-' || n %% %d, 'Synthetic note ' || n, repeat('synthetic ', 20) FROM generate_series(1, %d) n`, f.Name(), loadPeople, loadPeople*loadRows),
 		"INSERT INTO app.indexed SELECT * FROM app.plain",
 		"SELECT setval(pg_get_serial_sequence('app.plain', 'id'), 1000000), setval(pg_get_serial_sequence('app.indexed', 'id'), 1000000)",
 		"VACUUM ANALYZE app.plain", "VACUUM ANALYZE app.indexed", "CHECKPOINT",
@@ -172,7 +172,7 @@ func TestLoad(t *testing.T) {
 		}}}}
 	for n := range loadPeople + loadEmpty {
 		app := fmt.Sprint("load-", n%loadApps)
-		c.tokens = append(c.tokens, f.token(t, fmt.Sprint("person-", n), claims{"client_id": app, "azp": app}))
+		c.tokens = append(c.tokens, f.Token(t, fmt.Sprint("person-", n), claims{"client_id": app, "azp": app}))
 	}
 	own := func(r *rand.Rand, person int) int {
 		if person == 0 {
