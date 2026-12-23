@@ -159,6 +159,19 @@ func Register(client Claims, public []byte) {
 // certificate file.
 func NewEngine(t *testing.T, keys map[string][]byte) (*Engine, string) {
 	t.Helper()
+	passwords := map[string]string{"alex": rand.Text(), "blair": rand.Text()}
+	var people []Claims
+	for name, password := range passwords {
+		people = append(people, Claims{"username": name, "enabled": true, "email": name + "@example.invalid", "emailVerified": true,
+			"firstName": "Synthetic", "lastName": "Person", "credentials": []Claims{{"type": "password", "value": password}}})
+	}
+	e, authority := newEngine(t, keys, Claims{"realm": "personal", "enabled": true, "users": people})
+	e.Passwords = passwords
+	return e, authority
+}
+
+func newEngine(t *testing.T, keys map[string][]byte, realm Claims) (*Engine, string) {
+	t.Helper()
 	dir := os.Getenv("GC_DATABASE_TEST_IDENTITY")
 	if dir == "" {
 		t.Fatal("run scripts/identity-test.sh")
@@ -171,23 +184,17 @@ func NewEngine(t *testing.T, keys map[string][]byte) (*Engine, string) {
 		return strings.TrimSpace(string(raw))
 	}
 	e := &Engine{t: t, Base: read("base"), admin: read("admin"), roots: x509.NewCertPool(),
-		Passwords: map[string]string{"alex": rand.Text(), "blair": rand.Text()},
-		Secrets:   map[string]string{"mesh-api": rand.Text(), "notes-worker": rand.Text()}}
+		Secrets: map[string]string{"mesh-api": rand.Text(), "notes-worker": rand.Text()}}
 	if !e.roots.AppendCertsFromPEM([]byte(read("tls.crt"))) {
 		t.Fatal("no certificate")
 	}
 	var records struct{ Scopes, Clients []Claims }
 	e.Parse(string(identityRecords), &records)
-	var people []Claims
-	for name, password := range e.Passwords {
-		people = append(people, Claims{"username": name, "enabled": true, "email": name + "@example.invalid", "emailVerified": true,
-			"firstName": "Synthetic", "lastName": "Person", "credentials": []Claims{{"type": "password", "value": password}}})
-	}
 	// An earlier package may have left its realm.
 	if strings.Contains(e.Manage("GET", "", nil, 200), `"realm":"personal"`) {
 		e.Manage("DELETE", "/personal", nil, 204)
 	}
-	e.Manage("POST", "", Claims{"realm": "personal", "enabled": true, "users": people}, 201)
+	e.Manage("POST", "", realm, 201)
 	for _, scope := range records.Scopes {
 		e.Manage("POST", "/personal/client-scopes", scope, 201)
 	}

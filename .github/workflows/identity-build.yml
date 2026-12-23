@@ -1,0 +1,40 @@
+name: Identity's own build
+# Builds GoreeCloud Identity's server from source and tests both APIs with it.
+# This is slow, so it runs when the tested commit or the build changes, or by hand.
+on:
+  workflow_dispatch:
+  pull_request:
+    paths:
+      - .github/workflows/identity-build.yml
+      - scripts/build-identity.sh
+      - scripts/identity-test.sh
+permissions:
+  contents: read
+concurrency:
+  group: identity-build-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  own-build:
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-go@d8cbb8045d7f43706b9177cceb36c1f91a6644d5 # v7.1.0
+        with:
+          go-version: '1.27.5'
+          cache: false
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020
+        with:
+          node-version: '24.9.0'
+      # The image stays on this runner. It is neither pushed nor cached.
+      - run: scripts/build-identity.sh
+      - name: Both APIs with Identity's own build
+        env:
+          GC_DATABASE_IDENTITY_IMAGE: gc-database-identity:own-build
+        run: |
+          set -o pipefail
+          scripts/identity-test.sh -v | tee identity.log
+          grep -F 'GoreeCloud Identity - Version' identity.log
+          test "$(grep -cE '^--- PASS: TestWith(TheIdentityEngine|IdentitysAccountRules) ' identity.log)" = 4

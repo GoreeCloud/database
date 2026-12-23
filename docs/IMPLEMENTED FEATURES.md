@@ -18,6 +18,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Expiring passwords with rotation and revocation | Engine tests; the password verifier is checked against the RFC 7677 example |
 | Data API on a private socket | Engine tests read, add, change, remove, filter and page rows |
 | Token checks for every request | Engine tests refuse 11 kinds of bad token and three wrong scopes, and refuse everything while Identity is down. Identity is a stand-in |
+| Passkeys and Identity's account rules, for both APIs | Real Chromium with a simulated passkey device, on Identity's engine on every change and on Identity's own build when its tested commit changes |
 | Real sign-ins and ended access | A test with a disposable Keycloak 26.8.4, the engine that GoreeCloud Identity is built on: two people sign in, and a revoked token, a sign-out and a disabled account each stop the next request |
 | Separate rows for each person | Engine tests cover reads, changes, deletes, planted owners, another project, and 60 mixed requests on shared connections |
 | No silent overwriting | Engine tests send eight changes at once from one version, five times, and make one writer wait for another. One change wins each time, and the others are told |

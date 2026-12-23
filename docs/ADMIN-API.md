@@ -121,12 +121,13 @@ Whoever holds the engine's administration password can alter this record. A copy
 - The process is lost at nine points of a confirmed change. The same confirmation finishes it, and the record shows it once.
 - 28 of 28 deliberate faults were caught.
 - With a disposable Identity engine, a quietly renewed token is refused for a change and a new sign-in is accepted. Turning the person off in Identity stops the next request.
+- On December 23, 2026, the same tests passed with GoreeCloud Identity's own build, its approved account rules, and a real browser with a simulated passkey device. An open session on an unlocked phone cannot confirm a change, and neither can an action that was started and given up. A new sign-in with the passkey can.
 
 ## Before it is switched on
 
 - Identity and a gateway are running and qualified.
 - The process has its own operating system account.
-- The tests pass with GoreeCloud Identity's own build and passkeys.
+- The tests pass again with the exact Identity version that will run, and with the founder's own devices.
 - The founder approves the exact version.
 
 ## Start it

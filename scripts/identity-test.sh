@@ -4,6 +4,8 @@
 # gets a realm, people and secrets that exist for one run.
 set -euo pipefail
 umask 077
+# Its test browser and its approved account rules come from this commit.
+IDENTITY_COMMIT=6a8997ec1623a97617b6b7822e9fbefab2aa1969
 IMAGE="${GC_DATABASE_IDENTITY_IMAGE:-quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/gc-database-identity.XXXXXX")"
@@ -37,5 +39,11 @@ for _ in $(seq 1 180); do
 done
 [ -n "$ready" ] || { docker logs "$name" 2>&1 | tail -n 40 >&2; echo 'the Identity engine did not start' >&2; exit 1; }
 
-export GC_DATABASE_TEST_IDENTITY="$work"
-"$root/scripts/engine-test.sh" -tags identity -run '^TestWithTheIdentityEngine$' "$@"
+git init -q "$work/identity"
+git -C "$work/identity" fetch -q --depth 1 https://github.com/GoreeCloud/identity "$IDENTITY_COMMIT"
+git -C "$work/identity" checkout -q --detach FETCH_HEAD
+printf 'Testing with image %s, revision %s, %s\n' "$IMAGE" \
+  "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$name")" \
+  "$(docker exec "$name" sh -c 'cat /opt/identity/version.txt 2>/dev/null || cat /opt/keycloak/version.txt')"
+export GC_DATABASE_TEST_IDENTITY="$work" GC_DATABASE_TEST_IDENTITY_SOURCE="$work/identity"
+"$root/scripts/engine-test.sh" -tags identity -run '^TestWithTheIdentityEngine$|^TestWithIdentitysAccountRules$' "$@"
