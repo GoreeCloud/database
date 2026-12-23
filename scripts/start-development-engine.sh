@@ -9,7 +9,7 @@ umask 077
 root="$(cd "$(dirname "$0")/.." && pwd)"
 export GC_ENGINE_HOME="${GC_ENGINE_HOME:-$HOME/.local/share/goreecloud/database-development}"
 export GC_ENGINE_SECRETS="${GC_ENGINE_SECRETS:-$HOME/.config/gc-database-backup/secrets}"
-export GC_ENGINE_IMAGE="${GC_ENGINE_IMAGE:-gc-database-engine:18.7-2.60.1}"
+export GC_ENGINE_IMAGE="${GC_ENGINE_IMAGE:-gc-database-engine:18.7-2.60.2}"
 GC_ENGINE_USER="$(id -u):$(id -g)"
 export GC_ENGINE_USER
 engine=goreecloud-database-development-engine

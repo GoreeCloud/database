@@ -24,6 +24,6 @@ The administration API has its own service name, `databaseadmin-api`, and the sc
 | PostgreSQL | 18.7 or later 18 release | Engine, operated separately and not bundled |
 | pgx | 5.13.0 | Go driver |
 | go-jose | 4.1.9 | Token signatures, inside Identity's module |
-| pgBackRest | 2.60.1; 2.59.3 at least | Backup and restore, inside the engine image |
+| pgBackRest | 2.60.2; 2.59.3 at least | Backup and restore, inside the engine image |
 
 Reviews and decisions are in [IMPORTS.md](../IMPORTS.md).

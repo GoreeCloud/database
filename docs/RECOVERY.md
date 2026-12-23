@@ -19,12 +19,12 @@ All three hold the same encrypted files. If both copies are on one drive, losing
 [`scripts/start-development-engine.sh`](../scripts/start-development-engine.sh) does everything in the next section. It is safe to repeat, and never replaces a password, a key or data.
 
 1. Build the tool: `go build -trimpath -o ~/.local/bin/gc-database ./cmd/gc-database`
-2. Build the image: `docker build -t gc-database-engine:18.7-2.60.1 deploy/engine`
+2. Build the image: `docker build -t gc-database-engine:18.7-2.60.2 deploy/engine`
 3. Make the encryption key, and save a copy in your password vault:
 
    ```sh
    (umask 077; mkdir -p ~/.config/gc-database-backup/secrets/pgbackrest.d
-    docker run --rm --network none --entrypoint gc-recovery gc-database-engine:18.7-2.60.1 new-key \
+    docker run --rm --network none --entrypoint gc-recovery gc-database-engine:18.7-2.60.2 new-key \
       > ~/.config/gc-database-backup/secrets/pgbackrest.d/key.conf)
    ```
 
@@ -35,7 +35,7 @@ Stop it with `docker stop goreecloud-database-development-engine`. The data stay
 
 ## Before you start
 
-- Build the engine image: `docker build -t gc-database-engine deploy/engine`. It is PostgreSQL 18.7 with pgBackRest 2.60.1, for Linux x86-64.
+- Build the engine image: `docker build -t gc-database-engine deploy/engine`. It is PostgreSQL 18.7 with pgBackRest 2.60.2, for Linux x86-64.
 - Run [`deploy/bootstrap.sql`](../deploy/bootstrap.sql), then [`deploy/engine/backup-role.sql`](../deploy/engine/backup-role.sql).
 - Mount the repository at `/backup`.
 - Mount a private directory at `/run/secrets` with:

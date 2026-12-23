@@ -2,10 +2,10 @@
 
 In use as an unmodified Go module dependency: pgx v5.13.0 (MIT), pinned by `go.sum`. Reviewed 2026-12-22: no known vulnerability in govulncheck or the GitHub advisory database at this version. See [third-party notices](THIRD-PARTY-NOTICES.md).
 
-In use in the engine image, unmodified: pgBackRest v2.60.1 (MIT), installed from the PostgreSQL project's package archive and pinned by SHA-256 in `deploy/engine/Dockerfile`. Reviewed 2026-12-22:
+In use in the engine image, unmodified: pgBackRest v2.60.2 (MIT), installed from the PostgreSQL project's package archive and pinned by SHA-256 in `deploy/engine/Dockerfile`. Reviewed 2026-12-22, and again on 2026-12-23 for this version:
 * The maintainer archived the project on April 27, 2026. Sponsors funded it again on May 18, and releases have continued since. One person still writes most of the code, so check its status before each upgrade.
 * Version 2.59.3 fixed possible weak encryption keys. `gc-recovery` refuses older versions.
-* Version 2.60.2 was released on December 21, 2026 and is not packaged yet. It has no security fixes. Upgrade when the package is available.
+* Version 2.60.2 lists only bug fixes, and upstream has published no security advisory. It restored a backup that 2.60.1 had made.
 * Barman (GPL 3.0) and WAL-G (Apache 2.0) are the alternatives if the project stops again.
 
 In use as an unmodified Go module dependency: GoreeCloud Identity's `integrations/oidc/accesstoken` at commit b34719f32472 (Apache 2.0). It is first-party and brings go-jose v4.1.9 (Apache 2.0). Reviewed 2026-12-23 with govulncheck.

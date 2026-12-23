@@ -4,8 +4,8 @@ FROM postgres:18.7-bookworm@sha256:e742a2668255221388004f3a42b6150a2103f5054ab3a
 
 # The PostgreSQL project's package archive keeps every version, so this pin
 # stays available. Versions before 2.59.3 could create weak encryption keys.
-ADD --checksum=sha256:987a0b5cc872db75b7910429b3b5180f5798403c7171e5cc11ae5ad102992ff7 \
-    https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgbackrest/pgbackrest_2.60.1-1.pgdg12+1_amd64.deb \
+ADD --checksum=sha256:37f2297931b2f02f5fbeb7edf1c746aa1d487c26494fc7272ffd5daa3f077fc5 \
+    https://apt-archive.postgresql.org/pub/repos/apt/pool/main/p/pgbackrest/pgbackrest_2.60.2-1.pgdg12+1_amd64.deb \
     /tmp/pgbackrest.deb
 RUN apt-get update \
  && apt-get install -y --no-install-recommends /tmp/pgbackrest.deb \
