@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-23: tested with Identity's own build and passkeys
+
+- Both APIs are now tested with the account rules that the founder approved for GoreeCloud Identity: real Chromium, a simulated passkey device, recovery codes and no password grant. This runs on every pull request.
+- Added `scripts/build-identity.sh`, which builds Identity's own server at the tested commit. Both APIs passed with it. A separate workflow repeats this when that commit changes.
+
 ### 2026-12-23: administration API, switched off
 
 - Added `serve-admin`: named people can list projects, create one, turn off a login and remove an empty project. See [Administration API](ADMIN-API.md).

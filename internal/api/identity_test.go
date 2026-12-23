@@ -85,3 +85,36 @@ func TestWithTheIdentityEngine(t *testing.T) {
 	f.want(503, "GET", path, second, "")
 	f.want(503, "DELETE", path+"/1", second, "")
 }
+
+// The same with the account rules that the founder approved for GoreeCloud
+// Identity, a real browser and a simulated passkey device.
+func TestWithIdentitysAccountRules(t *testing.T) {
+	keyFile := filepath.Join(t.TempDir(), "identity.key")
+	_, public := identitytest.ServiceKey(t, keyFile)
+	e, authority := identitytest.NewSpace(t, map[string][]byte{Audience: public})
+	f := start(t, "api_passkey", func(c *Config) {
+		c.Issuer, c.CAFile, c.KeyFile = e.Base+"/realms/personal", authority, keyFile
+	})
+	browser := e.Browser(authority)
+	path, both := "/v1/api_passkey/note", "openid "+ReadScope+" "+WriteScope
+	alex, blair := browser.Enroll("alex", "notes-app", both), browser.Enroll("blair", "notes-app", both)
+	f.want(201, "POST", path, alex.Access, `{"id":1,"title":"from alex"}`)
+	f.want(201, "POST", path, blair.Access, `{"id":2,"title":"from blair"}`)
+	if text := f.want(200, "GET", path, alex.Access, "", "from alex"); strings.Contains(text, "blair") {
+		t.Errorf("one person sees another: %s", text)
+	}
+
+	// The app renews quietly. Each refresh token works once under these rules.
+	renew := url.Values{"grant_type": {"refresh_token"}, "client_id": {"notes-app"}, "refresh_token": {alex.Refresh}}
+	var renewed identitytest.Session
+	e.Parse(e.Form(e.Endpoint("token"), renew, 200), &renewed)
+	f.want(200, "GET", path, renewed.Access, "", "from alex")
+	// Using a stolen, old refresh token ends the session for everyone who holds it.
+	e.Form(e.Endpoint("token"), renew, 400)
+	f.want(401, "GET", path, renewed.Access, "")
+
+	// The person signs in again with only the passkey and finds the same rows.
+	browser.Go("alex", "notes-app", both, url.Values{"prompt": {"login"}})
+	f.want(200, "GET", path, browser.Passkey("alex").Access, "", "from alex")
+	f.want(200, "GET", path, blair.Access, "", "from blair")
+}

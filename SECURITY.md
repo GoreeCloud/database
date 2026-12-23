@@ -29,7 +29,7 @@ Report a vulnerability to the maintainer through a private channel, not a public
 
 - A flaw that runs an attacker's code inside the administration API would reach every project, because that process holds the `gc_provisioner` password. It needs its own operating system account before real data.
 - **The administration commands have no caller authorization.** Anyone who can read the engine file can use every command.
-- **The data API has not been used with the running Identity service.** Its tests use a stand-in for the many refusals, and the real engine for sign-in, revocation, sign-out and disabled accounts.
+- **Neither API has been used with a running Identity service, because none runs yet.** The tests use a stand-in for the many refusals, and disposable copies of the real engine and of Identity's own build for sign-in, passkeys, revocation, sign-out and disabled accounts.
 - The API trusts the policies that a project writes. A policy of `USING (true)` shows every row to every allowed application.
 - The API's login can read any row if someone uses it outside the API and sets the caller name. Protect its credential file.
 - `gc_provisioner` administers every project role. Someone who holds its password can regain access to every project, so protect it like a superuser password.
