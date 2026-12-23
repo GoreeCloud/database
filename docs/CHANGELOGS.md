@@ -2,6 +2,10 @@
 
 ## Unreleased
 
+### 2026-12-23: administration API design
+
+- Added the [design](ADMIN-API.md) and its safety rules. Nothing in it is built.
+
 ### 2026-12-23: speed
 
 - Added `scripts/load-test.sh` and the first [results](DATA-API.md#speed).

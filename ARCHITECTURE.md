@@ -66,4 +66,4 @@ gc-database serve (private Unix socket)
 
 ## Planned
 
-Studio and SDK clients will use the data API through a qualified gateway, and a second API for administration. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.
+Studio and SDK clients will use the data API through a qualified gateway, and a second API for [administration](docs/ADMIN-API.md), which is designed and not built. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.
