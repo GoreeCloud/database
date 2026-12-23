@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. Identity is not running yet, so no client is registered.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. It is not connected to a running Identity service yet, and no client is registered.
 
 ## Share a table
 
@@ -75,7 +75,7 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 ## Run it as a container
 
-This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service first.
+This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service that has this network, from GoreeCloud/identity#41 or later.
 
 The container has no port. Its only network is Identity's private network for services, `goreecloud-identity-services`, which has no internet access. Programs reach the API through the same private socket as before.
 
