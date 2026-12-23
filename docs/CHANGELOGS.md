@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-23: speed
+
+- Added `scripts/load-test.sh` and the first [results](DATA-API.md#speed).
+- Fixed the guide's example: it lacked an index on the owner, which made some lists more than 20 times slower.
+
 ### 2026-12-23: retention, limits and key sign-in
 
 - Added `prune`: removes entries older than one year from each project's record of changes, with a daily timer.

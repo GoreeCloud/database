@@ -14,6 +14,7 @@ CREATE TABLE app.note (
   owner text NOT NULL DEFAULT current_setting('gc.caller'),
   title text NOT NULL
 );
+CREATE INDEX ON app.note (owner, id);
 
 -- 1. Turn on row-level security.
 ALTER TABLE app.note ENABLE ROW LEVEL SECURITY;
@@ -36,6 +37,8 @@ A policy can use three settings. They last for one request.
 | `gc.caller` | The Identity issuer, `#`, and the person's or service's permanent ID |
 | `gc.client` | The application that sent the request |
 | `gc.caller_type` | `person` or `service` |
+
+Do not leave out the index. Without it, PostgreSQL reads everyone's rows to find one person's; see [speed](#speed). The index needs the column that the policy compares, then the key.
 
 Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller cannot set it.
 
@@ -141,6 +144,32 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 | 500 | `internal` | A fault in the project's own database code, or a defect |
 | 503 | `temporarily_unavailable` | Identity or the engine cannot answer now |
 
+## Speed
+
+`scripts/load-test.sh` measures the API on a disposable engine that keeps its data on disk. The table has 100,000 rows, 500 for each of 200 synthetic people. Results on the development VPS, 2026-12-23, with two CPUs for PostgreSQL:
+
+| Request | At once | Per second | Half within | 95% within |
+| --- | --- | --- | --- | --- |
+| Read one row | 1 | 564 | 1.6 ms | 2.8 ms |
+| Read one row | 8 | 2,376 | 2.9 ms | 6.7 ms |
+| Read one row | 24 | 1,946 | 10.7 ms | 25.7 ms |
+| List 50 rows | 8 | 1,736 | 4.0 ms | 9.4 ms |
+| Add a row | 8 | 1,719 | 4.0 ms | 9.0 ms |
+| Change a row | 8 | 1,679 | 4.1 ms | 9.4 ms |
+
+Identity was a fast stand-in here. With a disposable copy of its real engine, reading one row took 9.5 ms for half of the requests, and 17.1 ms for 95%.
+
+**The index matters most.** This is a list for a person who has no rows yet:
+
+| Index on the owner | At once | Half within | 95% within |
+| --- | --- | --- | --- |
+| No | 1 | 36.8 ms | 47.2 ms |
+| Yes | 1 | 1.6 ms | 2.6 ms |
+| No | 24 | 500.0 ms | 690.4 ms |
+| Yes | 24 | 9.3 ms | 22.4 ms |
+
+These numbers have no network in them, and the client ran on the same machine. The [limits on requests](#limits-on-requests) were raised for the test.
+
 ## Change record
 
 Each change adds a row to `gc_meta.change` in the same transaction: time, caller, application, action, table and key. It never holds the values. The API can add to this record but cannot read or alter it. The project's owner role can.
@@ -152,5 +181,5 @@ Each change adds a row to `gc_meta.change` in the same transaction: time, caller
 - No network listener. A qualified gateway must come first.
 - One table per request. No joins, functions, counts, bulk changes or live updates.
 - A duplicate key returns `conflict` even when the other row is hidden. Random keys, such as UUIDs, reveal nothing.
-- Every request asks Identity whether the token is still valid. Speed under load has not been measured.
+- Every request asks Identity whether the token is still valid, which adds about 8 ms.
 - Limits are counted in memory, for each running server. A restart starts them again.

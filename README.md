@@ -19,6 +19,7 @@ go test ./...            # unit tests; no engine needed
 scripts/engine-test.sh   # all tests on a disposable PostgreSQL 18.7
 python3 deploy/backup/test_backup.py  # test the backup copy rules
 scripts/identity-test.sh   # the data API with a disposable Identity engine
+scripts/load-test.sh       # measure the data API; about two minutes
 scripts/recovery-drill.sh  # destroy engines and restore them; about two minutes
 ```
 
