@@ -22,6 +22,7 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - Every change through the API is recorded with its caller, in the same transaction. Entries are removed after one year.
 - The API limits the requests of each application and each person.
 - The API signs in to Identity with a private key, not a shared secret.
+- The data API's container has no port, no internet access, no capabilities and a read-only file system. It holds one login for each project that it serves, and no administration password.
 - The administration API is switched off by default. It accepts only named people, through one application, with a new sign-in for each change. It has no action that reaches rows or passwords.
 - Copies go only to an enrolled drive. A changed or mostly missing source never overwrites a good copy.
 

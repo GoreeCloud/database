@@ -19,6 +19,7 @@ import (
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
 	"github.com/GoreeCloud/database/internal/provision"
+	"github.com/GoreeCloud/database/internal/serve"
 )
 
 const (
@@ -52,6 +53,8 @@ Synthetic development engine only (all need --engine FILE):
 
 Data API, on a private Unix socket:
   serve --config FILE                            answer row requests; see docs/DATA-API.md
+
+  probe --socket PATH                            report whether an API answers there
 
 Administration API, off unless its file turns it on:
   serve-admin --config FILE                      let named people manage projects by
@@ -162,6 +165,16 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		if err := run(ctx, args[2], stderr); err != nil {
 			fmt.Fprintln(stderr, err)
 			return exitRefused
+		}
+		return exitOK
+	}
+	if args[0] == "probe" {
+		if len(args) != 3 || args[1] != "--socket" {
+			return bad("probe needs --socket PATH")
+		}
+		if err := serve.Probe(ctx, args[2]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
 		}
 		return exitOK
 	}

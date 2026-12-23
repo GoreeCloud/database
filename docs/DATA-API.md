@@ -73,6 +73,25 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 `ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. When the login expires, issue a new one and restart.
 
+## Run it as a container
+
+This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service first.
+
+The container has no port. Its only network is Identity's private network for services, `goreecloud-identity-services`, which has no internet access. Programs reach the API through the same private socket as before.
+
+1. Make `~/.local/share/goreecloud/database-api/config`, mode 0700. Put `api.json`, the login file and the Identity key there, each with mode 0600.
+2. In `api.json`, use the paths inside the container: `/run/api/api.sock` for the socket, and `/config/...` for the other files.
+3. Issue the login with an engine file on this server. The container uses the engine's socket directory at the same path.
+4. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+
+- **After a crash** it starts again by itself. It removes the socket that a killed process left behind, but never one that is in use.
+- **Health:** Docker asks the API every 15 seconds without a token and expects a refusal. This shows that the API answers, not that Identity or the engine does.
+- **While Identity is down,** the API refuses everyone, and cannot start.
+- **The login expires.** Issue a new one before then, and run the script again. Nothing does this by itself yet.
+- **To stop it:** `docker stop goreecloud-database-api-api-1`
+
+`scripts/whole-path-test.sh` tests all of this with a disposable installation of Identity.
+
 ## Requests
 
 Send `Authorization: Bearer TOKEN` with an Identity access token for the audience `database-api`. Reading needs the scope `database.rows.read`; changing needs `database.rows.write`. The founder approved both on December 22, 2026. They are listed in Identity's [token rules](https://github.com/GoreeCloud/identity/blob/main/docs/SERVICE-ACCESS-TOKENS.md).

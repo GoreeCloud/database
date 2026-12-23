@@ -1,6 +1,7 @@
 name: Identity's own build
 # Builds GoreeCloud Identity's server from source and tests both APIs with it.
-# This is slow, so it runs when the tested commit or the build changes, or by hand.
+# Then it runs the data API's container against a real installation of Identity.
+# This is slow, so it runs when something that it depends on changes, or by hand.
 on:
   workflow_dispatch:
   pull_request:
@@ -8,6 +9,12 @@ on:
       - .github/workflows/identity-build.yml
       - scripts/build-identity.sh
       - scripts/identity-test.sh
+      - scripts/engine-test.sh
+      - scripts/start-data-api.sh
+      - scripts/whole-path-test.*
+      - deploy/api/**
+      - internal/api/**
+      - internal/serve/**
 permissions:
   contents: read
 concurrency:
@@ -29,7 +36,7 @@ jobs:
         with:
           node-version: '24.9.0'
       # The image stays on this runner. It is neither pushed nor cached.
-      - run: scripts/build-identity.sh
+      - run: scripts/build-identity.sh "$RUNNER_TEMP/identity"
       - name: Both APIs with Identity's own build
         env:
           GC_DATABASE_IDENTITY_IMAGE: gc-database-identity:own-build
@@ -38,3 +45,9 @@ jobs:
           scripts/identity-test.sh -v | tee identity.log
           grep -F 'GoreeCloud Identity - Version' identity.log
           test "$(grep -cE '^--- PASS: TestWith(TheIdentityEngine|IdentitysAccountRules) ' identity.log)" = 4
+      - name: The data API's container with a real installation of Identity
+        run: |
+          set -o pipefail
+          GC_IDENTITY_SOURCE="$RUNNER_TEMP/identity/source" GC_IDENTITY_ARCHIVE="$RUNNER_TEMP/identity/identity.zip" \
+            scripts/whole-path-test.sh | tee path.log
+          grep -Fx 'WHOLE PATH PASSED' path.log

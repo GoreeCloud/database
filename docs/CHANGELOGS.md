@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-23: the data API as a container
+
+- Added `deploy/api` and `scripts/start-data-api.sh`. The container reaches GoreeCloud Identity over Identity's private network for services. It is not running anywhere.
+- Added `gc-database probe`, which reports whether an API answers.
+- Fixed: after a crash, an API refused to start because its old socket was still there. It now takes a lock, and removes a leftover socket only when no process uses it.
+- Added `scripts/whole-path-test.sh`. It installs Identity in production mode, a web server, an engine and the container, and tests them together.
+
 ### 2026-12-23: pgBackRest 2.60.2
 
 - The engine image now has pgBackRest 2.60.2. Its fixes include a backup check that could time out on PostgreSQL 17 and later. It restored a backup that 2.60.1 had made, and the recovery drill passed.

@@ -55,8 +55,12 @@ config postgres superuser > "$work/superuser.json"
 export GC_DATABASE_TEST_ENGINE="$work/engine.json" GC_DATABASE_TEST_SUPERUSER="$work/superuser.json"
 cd "$root"
 status=0
+if [ -n "${GC_ENGINE_RUN:-}" ]; then # Another test that needs this engine.
+  "$GC_ENGINE_RUN" "$@" || status=$?
+else
 # One package at a time: some tests weaken the shared engine on purpose.
 go test -p 1 -count=1 -timeout 5m "$@" ./internal/control/ ./internal/api/ ./internal/admin/ ./cmd/gc-database/ || status=$?
+fi
 # No plaintext password may reach the engine log, even with DDL logging on.
 docker logs "$name" > "$work/engine.log" 2>&1
 for role in superuser provisioner; do
