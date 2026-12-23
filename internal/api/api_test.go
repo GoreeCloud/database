@@ -4,6 +4,8 @@ import (
 	"bytes"
 	"context"
 	"crypto"
+	"crypto/ecdsa"
+	"crypto/elliptic"
 	"crypto/rand"
 	"crypto/rsa"
 	"crypto/sha256"
@@ -50,13 +52,69 @@ type identity struct {
 	issued  map[string]claims
 	broken  bool
 	counter int
+	public  *ecdsa.PublicKey // The key registered for this service.
+	used    map[string]bool
+}
+
+// signedIn accepts one assertion once, if the registered key signed it.
+func (i *identity) signedIn(kind, assertion string) bool {
+	parts := strings.Split(assertion, ".")
+	if kind != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" || len(parts) != 3 || i.public == nil {
+		return false
+	}
+	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
+	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
+	body, _ := base64.RawURLEncoding.DecodeString(parts[1])
+	var c struct {
+		Issuer   string `json:"iss"`
+		Subject  string `json:"sub"`
+		Audience string `json:"aud"`
+		ID       string `json:"jti"`
+		Expiry   int64  `json:"exp"`
+	}
+	if len(signature) != 64 || json.Unmarshal(body, &c) != nil {
+		return false
+	}
+	if c.Issuer != Audience || c.Subject != Audience || c.Audience != i.name() || c.Expiry < time.Now().Unix() || c.ID == "" || i.used[c.ID] {
+		return false
+	}
+	i.used[c.ID] = true
+	return ecdsa.Verify(i.public, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:]))
+}
+
+// serviceKey makes the key file of this service and returns its public half.
+func serviceKey(t *testing.T, path string) (*ecdsa.PublicKey, []byte) {
+	t.Helper()
+	key, err := accesstoken.NewClientKey()
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := key.Save(path); err != nil {
+		t.Fatal(err)
+	}
+	set, err := accesstoken.PublicKeys(key)
+	if err != nil {
+		t.Fatal(err)
+	}
+	var parsed struct{ Keys []struct{ X, Y string } }
+	if err := json.Unmarshal(set, &parsed); err != nil {
+		t.Fatal(err)
+	}
+	number := func(text string) *big.Int {
+		raw, err := base64.RawURLEncoding.DecodeString(text)
+		if err != nil {
+			t.Fatal(err)
+		}
+		return new(big.Int).SetBytes(raw)
+	}
+	return &ecdsa.PublicKey{Curve: elliptic.P256(), X: number(parsed.Keys[0].X), Y: number(parsed.Keys[0].Y)}, set
 }
 
 func (i *identity) name() string { return i.URL + "/realms/personal" }
 
 func newIdentity(t *testing.T) *identity {
 	t.Helper()
-	i := &identity{issued: map[string]claims{}}
+	i := &identity{issued: map[string]claims{}, used: map[string]bool{}}
 	i.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
 		i.mu.Lock()
 		defer i.mu.Unlock()
@@ -69,8 +127,7 @@ func newIdentity(t *testing.T) *identity {
 			out = claims{"keys": []claims{{"kty": "RSA", "kid": "current", "alg": "RS256", "use": "sig",
 				"n": encode(signingKey.N.Bytes()), "e": encode(big.NewInt(int64(signingKey.E)).Bytes())}}}
 		case "introspect":
-			id, secret, _ := r.BasicAuth()
-			if i.broken || id != Audience || secret != "synthetic-secret" {
+			if i.broken || !i.signedIn(r.PostFormValue("client_assertion_type"), r.PostFormValue("client_assertion")) {
 				w.WriteHeader(http.StatusInternalServerError)
 				return
 			}
@@ -133,6 +190,8 @@ type fixture struct {
 	client *http.Client
 	log    *bytes.Buffer
 	stop   func()
+	// strict reports a refusal by a limit instead of sending again.
+	strict bool
 	api    *engineLogin
 	// migrate adds a migration to the project while the server runs.
 	migrate func(sql string)
@@ -218,9 +277,10 @@ func start(t *testing.T, project string, change func(*Config)) *fixture {
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
 	f := &fixture{identity: i, t: t, log: &bytes.Buffer{}}
 	config := Config{Environment: engine.SyntheticDevelopment, Socket: filepath.Join(dir, "api.sock"), Issuer: i.name(),
-		SecretFile: private(t, filepath.Join(dir, "secret"), []byte("synthetic-secret\n")),
-		CAFile:     private(t, filepath.Join(dir, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.Certificate().Raw})),
-		Projects:   map[string]Project{}}
+		KeyFile:  filepath.Join(dir, "identity.key"),
+		CAFile:   private(t, filepath.Join(dir, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.Certificate().Raw})),
+		Projects: map[string]Project{}}
+	i.public, _ = serviceKey(t, config.KeyFile)
 	for name, clients := range map[string]map[string]accesstoken.CallerType{
 		project:            {"notes-app": accesstoken.Person, "notes-worker": accesstoken.Service},
 		project + "_other": {"other-app": accesstoken.Person},
@@ -305,6 +365,17 @@ func (f *fixture) send(method, path, token, body string) (*http.Response, string
 }
 
 func (f *fixture) sendIf(versions []string, method, path, token, body string) (*http.Response, string) {
+	f.t.Helper()
+	for {
+		response, text := f.once(versions, method, path, token, body)
+		if f.strict || response.Header.Get("Retry-After") == "" {
+			return response, text
+		}
+		time.Sleep(100 * time.Millisecond)
+	}
+}
+
+func (f *fixture) once(versions []string, method, path, token, body string) (*http.Response, string) {
 	f.t.Helper()
 	r, err := http.NewRequestWithContext(f.t.Context(), method, "http://api"+path, strings.NewReader(body))
 	if err != nil {
@@ -756,6 +827,58 @@ func TestChangesNeedTheCurrentVersion(t *testing.T) {
 	}
 }
 
+func TestRequestsAreLimited(t *testing.T) {
+	f := start(t, "api_limit", func(c *Config) {
+		p := c.Projects["api_limit"]
+		p.RequestsPerSecond = 2
+		c.Projects["api_limit"] = p
+	})
+	f.strict = true
+	path := "/v1/api_limit/note"
+	one, two := f.token(t, "person-1", nil), f.token(t, "person-2", nil)
+	results := map[int]int{}
+	for n := range 12 {
+		token := []string{one, two}[n%2]
+		response, text := f.send("GET", path, token, "")
+		results[response.StatusCode]++
+		if response.StatusCode == 429 && (text != failure("too_many_requests") || response.Header.Get("Retry-After") != "1") {
+			t.Errorf("limit: %s", text)
+		}
+	}
+	// Six at once, and a few more if the machine is slow. People share it.
+	if results[200] < 6 || results[429] < 1 || results[200]+results[429] != 12 {
+		t.Errorf("one application: %v", results)
+	}
+	// Another application has its own allowance.
+	worker := f.token(t, "worker-1", claims{"client_id": "notes-worker", "azp": "notes-worker", "auth_time": nil})
+	f.want(200, "GET", path, worker, "")
+	other := f.token(t, "person-1", claims{"client_id": "other-app", "azp": "other-app"})
+	f.want(200, "GET", "/v1/api_limit_other/note", other, "")
+	time.Sleep(1100 * time.Millisecond)
+	f.want(200, "GET", path, one, "")
+
+	// One person cannot use up Identity for everyone, whatever the application.
+	limited := 0
+	for range 200 {
+		if response, _ := f.send("GET", "/v1/api_limit_other/note", other, ""); response.StatusCode == 503 {
+			limited++
+			if response.Header.Get("Retry-After") != "1" {
+				t.Error("a busy answer does not say when to retry")
+			}
+			break
+		}
+	}
+	if limited == 0 {
+		t.Error("one person sent 200 requests without a limit")
+	}
+	f.want(200, "GET", "/v1/api_limit_other/note", f.token(t, "person-3", claims{"client_id": "other-app", "azp": "other-app"}), "")
+	// Without a limit there is nothing to wait for.
+	f.set(func() { f.broken = true })
+	if response, _ := f.send("GET", "/v1/api_limit_other/note", f.token(t, "person-4", claims{"client_id": "other-app", "azp": "other-app"}), ""); response.StatusCode != 503 || response.Header.Get("Retry-After") != "" {
+		t.Errorf("outage: %d", response.StatusCode)
+	}
+}
+
 // The example in the guide must work as written, without a restart.
 func TestDocumentedExample(t *testing.T) {
 	f := start(t, "api_guide", nil)
@@ -817,6 +940,17 @@ func TestServeRefusesUnsafeSettings(t *testing.T) {
 	attempt("one client, two types", project(func(p *Project) { p.Clients["other-app"] = accesstoken.Service }))
 	attempt("login of another project", project(func(p *Project) { p.CredentialFile = saved.Projects["api_unsafe_other"].CredentialFile }))
 	attempt("plain HTTP issuer", func(c *Config) { c.Issuer = strings.Replace(c.Issuer, "https", "http", 1) })
+	attempt("another key", func(c *Config) {
+		c.KeyFile = filepath.Join(dir, "missing.key")
+	})
+	attempt("open key file", func(c *Config) {
+		c.KeyFile = filepath.Join(dir, "open.key")
+		serviceKey(t, c.KeyFile)
+		if err := os.Chmod(c.KeyFile, 0o644); err != nil {
+			t.Fatal(err)
+		}
+	})
+	attempt("negative limit", project(func(p *Project) { p.RequestsPerSecond = -1 }))
 	attempt("unknown authority", func(c *Config) { c.CAFile = "" })
 	attempt("socket in use", func(c *Config) { c.Socket = private(t, filepath.Join(dir, "used"), []byte("x")) })
 	open := filepath.Join(dir, "open")

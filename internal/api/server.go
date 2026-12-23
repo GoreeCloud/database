@@ -17,6 +17,7 @@ import (
 	"github.com/jackc/pgx/v5"
 	"github.com/jackc/pgx/v5/pgconn"
 	"github.com/jackc/pgx/v5/pgxpool"
+	"golang.org/x/time/rate"
 )
 
 // Scopes that Identity issues for this service. The founder approved them on
@@ -35,6 +36,7 @@ const (
 type project struct {
 	name    string
 	clients map[string]accesstoken.CallerType
+	limits  map[string]*rate.Limiter
 	pool    *pgxpool.Pool
 }
 
@@ -81,6 +83,10 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 		if answer.code == accesstoken.InvalidToken || answer.code == accesstoken.InsufficientScope {
 			h.Set("WWW-Authenticate", `Bearer error="`+answer.code+`"`)
 		}
+		// Identity's module reports its own limits as busy.
+		if reason == "busy" || reason == "app_limit" {
+			h.Set("Retry-After", "1")
+		}
 		body, _ = json.Marshal(map[string]map[string]string{"error": {"code": answer.code}})
 	}
 	w.WriteHeader(status)
@@ -125,6 +131,9 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 		return 0, nil, missing("client_not_allowed")
 	}
 	seen.project = p.name
+	if !p.limits[caller.ClientID].Allow() {
+		return 0, nil, refuse(http.StatusTooManyRequests, "too_many_requests", "app_limit")
+	}
 	c := call{caller: caller}
 	if len(parts) == 3 {
 		c.key, c.keyed = parts[2], true

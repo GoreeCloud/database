@@ -38,7 +38,7 @@ gc-database serve (private Unix socket)
 
 **The history is kept twice.** A project owner can edit its own table, so the control catalog holds a second copy. If they differ, `migrate` stops. The catalog records each migration before it runs, which tells a lost confirmation apart from tampering.
 
-**The service role never reads a project's tables.** Selecting from a table or view can run code that the project wrote. Inside a project the service role reads system catalogs only.
+**The service role never reads a project's tables.** Selecting from a table or view can run code that the project wrote. Inside a project the service role reads system catalogs only. Pruning the record of changes uses the project's deploy login, like a migration.
 
 **Verification only reports.** `verify` compares roles, memberships, grants, limits, settings and ownership with the plan. It never repairs silently.
 
@@ -50,6 +50,8 @@ gc-database serve (private Unix socket)
 
 **A change names the version it is based on.** The version is a SHA-256 hash of the row as the API shows it. PostgreSQL compares it inside the write, and again after waiting for another writer, so there is no gap between the check and the change.
 
+**The API signs in to Identity with a key.** No shared secret exists: Identity holds only the public half.
+
 **A hidden thing and a missing thing look the same.** Both answer `not_found`.
 
 **Recovery covers the engine, not one project.** A physical backup keeps the catalog and every project at the same moment, so operation IDs still work after a restore. `gc-recovery`, inside the engine image, is a small guard around pgBackRest: it refuses weak versions, open key files and used data directories. A restored engine does not archive until an operator turns it on, so a test restore cannot damage the repository.
@@ -58,7 +60,7 @@ gc-database serve (private Unix socket)
 
 - Text uses PostgreSQL's built-in `C.UTF-8` provider, so an operating system update cannot corrupt text indexes. Default order is by code point; use an ICU collation on a column that needs language-aware order.
 - The service role is not a superuser. It has `CREATEDB` and `CREATEROLE`, and gives up its owner membership when provisioning ends.
-- Direct dependencies are the `pgx` driver and GoreeCloud Identity's own access-token module.
+- Direct dependencies are the `pgx` driver, GoreeCloud Identity's own access-token module, and the Go project's rate limiter.
 - The data API is built here, not adopted from PostgREST. See [dependency decisions](IMPORTS.md).
 - The language is Go until Codi can build network services and connect to PostgreSQL.
 

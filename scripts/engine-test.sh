@@ -20,8 +20,8 @@ for role in superuser provisioner; do
 done
 user="$(id -u):$(id -g)"
 docker run -d --name "$name" --network none --user "$user" --read-only \
-  --cap-drop ALL --security-opt no-new-privileges --memory 768m --cpus 2 --pids-limit 256 \
-  --tmpfs "/var/lib/postgresql:rw,nosuid,nodev,mode=0700,uid=$(id -u),gid=$(id -g),size=600m" \
+  --cap-drop ALL --security-opt no-new-privileges --memory 1536m --cpus 2 --pids-limit 256 \
+  --tmpfs "/var/lib/postgresql:rw,nosuid,nodev,mode=0700,uid=$(id -u),gid=$(id -g),size=1200m" \
   --tmpfs /tmp:rw,nosuid,nodev,noexec,size=16m \
   -v "$work/socket:/var/run/postgresql" -v "$work/secrets:/run/secrets:ro" \
   -v "$root/deploy/bootstrap.sql:/bootstrap.sql:ro" \

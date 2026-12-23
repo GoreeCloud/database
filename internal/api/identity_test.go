@@ -10,6 +10,7 @@ import (
 	"encoding/json"
 	"html"
 	"io"
+	"maps"
 	"net/http"
 	"net/http/cookiejar"
 	"net/url"
@@ -142,7 +143,19 @@ func (e *realEngine) signIn(name, scope string) (s session) {
 	return s
 }
 
-func newRealEngine(t *testing.T) (*realEngine, string) {
+// register makes the changes that Identity's generator makes for --public-keys.
+func register(client claims, public []byte) {
+	client["clientAuthenticatorType"] = "client-jwt"
+	attributes, _ := client["attributes"].(map[string]any)
+	if attributes == nil {
+		attributes = map[string]any{}
+	}
+	maps.Copy(attributes, map[string]any{"use.jwks.string": "true", "use.jwks.url": "false", "jwks.string": string(public),
+		"token.endpoint.auth.signing.alg": "ES256", "token.endpoint.auth.signing.max.exp": "60"})
+	client["attributes"] = attributes
+}
+
+func newRealEngine(t *testing.T, public []byte) (*realEngine, string) {
 	t.Helper()
 	dir := os.Getenv("GC_DATABASE_TEST_IDENTITY")
 	if dir == "" {
@@ -157,7 +170,7 @@ func newRealEngine(t *testing.T) (*realEngine, string) {
 	}
 	e := &realEngine{t: t, base: read("base"), admin: read("admin"), roots: x509.NewCertPool(),
 		passwords: map[string]string{"alex": rand.Text(), "blair": rand.Text()},
-		secrets:   map[string]string{"database-api": rand.Text(), "mesh-api": rand.Text(), "notes-worker": rand.Text()}}
+		secrets:   map[string]string{"mesh-api": rand.Text(), "notes-worker": rand.Text()}}
 	if !e.roots.AppendCertsFromPEM([]byte(read("tls.crt"))) {
 		t.Fatal("no certificate")
 	}
@@ -181,6 +194,9 @@ func newRealEngine(t *testing.T) (*realEngine, string) {
 		if secret := e.secrets[client["clientId"].(string)]; secret != "" {
 			client["secret"] = secret
 		}
+		if client["clientId"] == Audience {
+			register(client, public)
+		}
 		e.manage("POST", "/personal/clients", client, 201)
 	}
 	return e, filepath.Join(dir, "tls.crt")
@@ -197,11 +213,12 @@ func (e *realEngine) one(path string) claims {
 }
 
 func TestWithTheIdentityEngine(t *testing.T) {
-	e, authority := newRealEngine(t)
+	keyFile := filepath.Join(t.TempDir(), "identity.key")
+	_, public := serviceKey(t, keyFile)
+	e, authority := newRealEngine(t, public)
 	issuer := e.base + "/realms/personal"
 	f := start(t, "api_real", func(c *Config) {
-		c.Issuer, c.CAFile = issuer, authority
-		c.SecretFile = private(t, filepath.Join(filepath.Dir(c.Socket), "real-secret"), []byte(e.secrets["database-api"]))
+		c.Issuer, c.CAFile, c.KeyFile = issuer, authority, keyFile
 	})
 	path, both := "/v1/api_real/note", "openid "+ReadScope+" "+WriteScope
 
@@ -259,7 +276,8 @@ func TestWithTheIdentityEngine(t *testing.T) {
 
 	// If this service can no longer ask Identity, it refuses everyone.
 	client := e.one("/personal/clients?clientId=database-api")
-	client["secret"] = rand.Text()
+	_, replaced := serviceKey(t, filepath.Join(t.TempDir(), "other.key"))
+	register(client, replaced)
 	e.manage("PUT", "/personal/clients/"+client["id"].(string), client, 204)
 	f.want(503, "GET", path, second, "")
 	f.want(503, "DELETE", path+"/1", second, "")

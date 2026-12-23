@@ -5,8 +5,9 @@ go 1.27.0
 toolchain go1.27.5
 
 require (
-	github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261222131714-008e471539d1
+	github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261223042326-0d35767660b6
 	github.com/jackc/pgx/v5 v5.13.0
+	golang.org/x/time v0.16.0
 )
 
 require (

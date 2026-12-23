@@ -1,5 +1,5 @@
-github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261222131714-008e471539d1 h1:GCsQ18DBulOQr4OayHC/87SWVovgVu1hnVM9nrnqdSU=
-github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261222131714-008e471539d1/go.mod h1:K3KtM4nwBlnQdptffgTFzCqKE85DNXLBeg6duT6/DFM=
+github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261223042326-0d35767660b6 h1:vM5A6jOkO/FwgsBqTczgB2P3+EQtSSmyzWJjCKmJ/jk=
+github.com/GoreeCloud/identity/integrations/oidc/accesstoken v0.0.0-20261223042326-0d35767660b6/go.mod h1:K3KtM4nwBlnQdptffgTFzCqKE85DNXLBeg6duT6/DFM=
 github.com/davecgh/go-spew v1.1.0/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
 github.com/davecgh/go-spew v1.1.1 h1:vj9j/u1bqnvCEfJOwUhtlOARqs3+rkHYY13jYWTU97c=
 github.com/davecgh/go-spew v1.1.1/go.mod h1:J7Y8YcW2NihsgmVo/mv3lAwl/skON4iLHjSsI+c5H38=
@@ -24,6 +24,8 @@ golang.org/x/sync v0.22.0 h1:SZjpbeLmrCk4xhRSZFNZW5gFUeCeFgjekvI/+gfScek=
 golang.org/x/sync v0.22.0/go.mod h1:9xrNwdLfx4jkKbNva9FpL6vEN7evnE43NNNJQ2LF3+0=
 golang.org/x/text v0.41.0 h1:vz/seA0lnX87Othu2f/0L24RcgrXD9/YFTSuGjj3rH8=
 golang.org/x/text v0.41.0/go.mod h1:jvf1O8ajNzZqhSrQBPbutR/EB83Cc0CFrezNQIwbb5M=
+golang.org/x/time v0.16.0 h1:vMb6ptszcQMkcwiRTAuNNU50gom6++Q/6gY2hDM6VDE=
+golang.org/x/time v0.16.0/go.mod h1:rVKOqvZeKvrDKTQiAHJ7wmwP0RzleSphoEA9RcdLA0s=
 gopkg.in/check.v1 v0.0.0-20161208181325-20d25e280405/go.mod h1:Co6ibVJAznAaIkqp8huTwlJQCZ016jof/cbN4VW5Yz0=
 gopkg.in/yaml.v3 v3.0.0-20200313102051-9f266ea9e77c/go.mod h1:K4uyk7z7BCEPqu6E+C64Yfv1cQ7kz7rIZviUmN+EgEM=
 gopkg.in/yaml.v3 v3.0.1 h1:fxVm/GzAzEWqLHuvctI91KS9hhNmmWOoWu0XTYJS7CA=

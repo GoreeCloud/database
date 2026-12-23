@@ -46,6 +46,8 @@ Synthetic development engine only (all need --engine FILE):
   revoke --role ROLE PROJECT                     disable a login and end its sessions
   rollback --operation UUID --confirm PROJECT PROJECT
                                                  remove a project that holds no objects
+  prune [--keep-days 365]                        remove old entries from every project's
+                                                 record of changes
 
 Data API, on a private Unix socket:
   serve --config FILE                            answer row requests; see docs/DATA-API.md
@@ -63,6 +65,7 @@ func main() {
 type options struct {
 	engine, operation, confirm, role, output, dir string
 	ttl                                           time.Duration
+	keepDays                                      int
 }
 
 // command lists the options a command requires and whether it takes a project.
@@ -114,6 +117,10 @@ var commands = map[string]command{
 	}},
 	"revoke": {[]string{"role"}, true, func(ctx context.Context, m *control.Manager, o options, project string) (any, error) {
 		return map[string]string{"project": project, "role": o.role, "login": "revoked"}, m.RevokeCredential(ctx, project, o.role)
+	}},
+	"prune": {nil, false, func(ctx context.Context, m *control.Manager, o options, _ string) (any, error) {
+		results, err := m.Prune(ctx, o.keepDays)
+		return map[string]any{"kept_days": o.keepDays, "projects": results}, err
 	}},
 	"rollback": {[]string{"operation", "confirm"}, true, func(ctx context.Context, m *control.Manager, o options, project string) (any, error) {
 		return m.Rollback(ctx, o.operation, project)
@@ -171,6 +178,9 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 	if args[0] == "issue" {
 		set.DurationVar(&o.ttl, "ttl", 24*time.Hour, "")
 	}
+	if args[0] == "prune" {
+		set.IntVar(&o.keepDays, "keep-days", control.KeepDaysDefault, "")
+	}
 	if err := set.Parse(args[1:]); err != nil {
 		return bad(err.Error())
 	}
@@ -202,7 +212,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		return exitRefused
 	}
 	limit := 2 * time.Minute
-	if args[0] == "migrate" {
+	if args[0] == "migrate" || args[0] == "prune" {
 		limit = time.Hour
 	}
 	ctx, cancel := context.WithTimeout(ctx, limit)
@@ -218,6 +228,9 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			return code
 		}
 		return exitDrift
+	case args[0] == "prune" && !control.Refused(err):
+		emit(out, stderr, result) // Name the projects that failed.
+		return exitFailure
 	case errors.Is(err, control.ErrEngineRefused):
 		if args[0] == "preflight" {
 			emit(out, stderr, result)

@@ -92,4 +92,5 @@ jobs:
           docker stop goreecloud-database-development-engine
           scripts/start-development-engine.sh
           ~/.local/bin/gc-database verify --engine "$home/engine.json" family_notes
+          ~/.local/bin/gc-database prune --engine "$home/engine.json"
           test "$(docker inspect -f '{{.HostConfig.NetworkMode}}' goreecloud-database-development-engine)" = none
