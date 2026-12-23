@@ -3,7 +3,7 @@
 # tests with, and packs it into a local image. It takes about ten minutes, four
 # CPUs and 7 GB of memory. Never push the image: Identity's rights review is open.
 #
-#   scripts/build-identity.sh
+#   scripts/build-identity.sh [DIRECTORY]   keeps the source and the server archive there
 #   GC_DATABASE_IDENTITY_IMAGE=gc-database-identity:own-build scripts/identity-test.sh -v
 set -euo pipefail
 umask 022
@@ -25,6 +25,11 @@ docker run --rm --cpus 4 --memory 7g --user "$(id -u):$(id -g)" --cap-drop ALL -
 archives=("$work"/source/engines/keycloak/quarkus/dist/target/goreecloud-identity-*.zip)
 [ "${#archives[@]}" = 1 ] && [ -f "${archives[0]}" ] || { echo 'the build made no single server archive' >&2; exit 1; }
 sha256sum "${archives[0]}" | sed 's/ .*//; s/^/server archive sha256 /'
+if [ -n "${1:-}" ]; then
+  mkdir -p "$1"
+  git clone -q "$work/source" "$1/source"
+  cp "${archives[0]}" "$1/identity.zip"
+fi
 mkdir "$work/image"
 python3 -m zipfile -e "${archives[0]}" "$work/image/unpacked"
 mv "$work"/image/unpacked/* "$work/image/identity"

@@ -28,6 +28,8 @@ var (
 	ErrOperationUnknown   = errors.New("operation does not exist")
 	ErrOperationExhausted = errors.New("operation reached its attempt limit; inspect it before a new operation")
 	ErrProjectExists      = errors.New("project already exists")
+	ErrLoginOff           = errors.New("the login is turned off; use issue to turn it on")
+	ErrOtherCredential    = errors.New("the file holds the login of another project or role")
 	ErrProjectUnknown     = errors.New("project does not exist")
 	ErrProjectNotReady    = errors.New("project is not ready")
 	ErrCollision          = errors.New("an engine database or role with a required name exists and is not owned by this project")
@@ -46,7 +48,7 @@ func Refused(err error) bool {
 		ErrInvalidOperation, ErrOperationConflict, ErrOperationClosed, ErrOperationOpen, ErrOperationUnknown,
 		ErrOperationExhausted, ErrProjectExists, ErrProjectUnknown, ErrProjectNotReady, ErrCollision,
 		ErrNotEmpty, ErrBusy, ErrLocked, ErrMigrationChanged, ErrHistoryMismatch, ErrEngineRefused, ErrNotInitialized, ErrKeepDays,
-		ErrUnknownAction, ErrPlanUnknown, ErrPlanExpired, ErrPlanChanged, ErrTooManyChanges, ErrTooManyProjects,
+		ErrUnknownAction, ErrPlanUnknown, ErrPlanExpired, ErrPlanChanged, ErrTooManyChanges, ErrTooManyProjects, ErrLoginOff, ErrOtherCredential,
 	}, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 

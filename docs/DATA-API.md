@@ -71,7 +71,38 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 5. Run `gc-database serve --config api.json`
 
-`ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. When the login expires, issue a new one and restart.
+`ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. The login expires after 24 hours unless `--ttl` says otherwise. To [renew it](#renew-the-login), no restart is needed.
+
+## Run it as a container
+
+This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service first.
+
+The container has no port. Its only network is Identity's private network for services, `goreecloud-identity-services`, which has no internet access. Programs reach the API through the same private socket as before.
+
+1. Make `~/.local/share/goreecloud/database-api/config`, mode 0700. Put `api.json`, the login file and the Identity key there, each with mode 0600.
+2. In `api.json`, use the paths inside the container: `/run/api/api.sock` for the socket, and `/config/...` for the other files.
+3. Issue the login with an engine file on this server. The container uses the engine's socket directory at the same path.
+4. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+
+- **After a crash** it starts again by itself. It removes the socket that a killed process left behind, but never one that is in use.
+- **Health:** Docker asks the API every 15 seconds without a token and expects a refusal. This shows that the API answers, not that Identity or the engine does.
+- **While Identity is down,** the API refuses everyone, and cannot start.
+- **The login expires,** so turn on its weekly [renewal](#renew-the-login).
+- **To stop it:** `docker stop goreecloud-database-api-api-1`
+
+`scripts/whole-path-test.sh` tests all of this with a disposable installation of Identity.
+
+## Renew the login
+
+```sh
+gc-database renew --engine engine.json --role api --ttl 720h --output api-login.json family_notes
+```
+
+This gives the login a new password and puts it in the same file. The server reads the file for each new connection, so nothing stops. The old password no longer works.
+
+- **It never turns a login on.** If someone revoked the login, or turned it off through the administration API, the renewal is refused. Use `issue` to turn it on again.
+- **After an interruption,** run it again. Until then, the server cannot open new connections.
+- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. Nothing has turned the timer on yet.
 
 ## Requests
 

@@ -17,6 +17,7 @@ import (
 	"os"
 	"path/filepath"
 	"strings"
+	"syscall"
 	"time"
 
 	"github.com/GoreeCloud/database/internal/engine"
@@ -106,15 +107,77 @@ func Run(ctx context.Context, handler http.Handler, socket string, log *slog.Log
 	}
 }
 
-// listen never replaces a file that is there, so two processes cannot share a
-// socket path by accident. Its directory must be private to this user.
+// locked is a listener that holds the lock on its socket path until it closes.
+type locked struct {
+	net.Listener
+	lock *os.File
+}
+
+func (l *locked) Close() error {
+	err := l.Listener.Close()
+	_ = l.lock.Close()
+	return err
+}
+
+// listen takes a lock first, so that two processes never share a socket path. A
+// killed process leaves its socket behind but not its lock. Only such a socket is
+// replaced, and never another kind of file. The directory must be private to
+// this user.
 func listen(path string) (net.Listener, error) {
 	info, err := os.Stat(filepath.Dir(path))
 	if err != nil || !info.IsDir() || info.Mode().Perm()&0o077 != 0 {
 		return nil, errors.New("the socket directory must exist with mode 0700")
 	}
-	if _, err := os.Lstat(path); err == nil {
-		return nil, errors.New("the socket path already exists; stop the other process or remove a leftover socket")
+	inUse := errors.New("another process is using the socket path")
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR|os.O_CREATE|syscall.O_NOFOLLOW, 0o600)
+	if err != nil {
+		return nil, errors.New("cannot open the lock file beside the socket")
 	}
-	return net.Listen("unix", path)
+	fail := func(err error) (net.Listener, error) {
+		_ = lock.Close()
+		return nil, err
+	}
+	if syscall.Flock(int(lock.Fd()), syscall.LOCK_EX|syscall.LOCK_NB) != nil {
+		return fail(inUse)
+	}
+	if info, err := os.Lstat(path); err == nil {
+		if info.Mode().Type() != os.ModeSocket {
+			return fail(errors.New("the socket path is taken by something that is not a socket"))
+		}
+		// Another program might not know about the lock.
+		if other, err := net.DialTimeout("unix", path, time.Second); err == nil {
+			_ = other.Close()
+			return fail(inUse)
+		}
+		if err := os.Remove(path); err != nil {
+			return fail(errors.New("cannot remove the socket of a process that was killed"))
+		}
+	}
+	l, err := net.Listen("unix", path)
+	if err != nil {
+		return fail(err)
+	}
+	return &locked{l, lock}, nil
+}
+
+// Probe asks a running server without a token and expects a refusal. It shows
+// that the server answers, not that Identity or the engine does.
+func Probe(ctx context.Context, socket string) error {
+	client := &http.Client{Timeout: 5 * time.Second, Transport: &http.Transport{DisableKeepAlives: true,
+		DialContext: func(ctx context.Context, _, _ string) (net.Conn, error) {
+			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
+		}}}
+	r, err := http.NewRequestWithContext(ctx, http.MethodGet, "http://probe/v1/projects", nil)
+	if err != nil {
+		return err
+	}
+	response, err := client.Do(r)
+	if err != nil {
+		return errors.New("the server does not answer")
+	}
+	_ = response.Body.Close()
+	if response.StatusCode != http.StatusUnauthorized {
+		return fmt.Errorf("unexpected status %d", response.StatusCode)
+	}
+	return nil
 }

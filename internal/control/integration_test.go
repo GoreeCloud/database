@@ -9,6 +9,7 @@ import (
 	"path/filepath"
 	"strings"
 	"sync"
+	"syscall"
 	"testing"
 	"time"
 
@@ -533,6 +534,108 @@ func TestRollbackFromEveryUnfinishedStep(t *testing.T) {
 		if n := names(t, project); n != 0 {
 			t.Errorf("rollback from %s left %d resources", lost, n)
 		}
+	}
+}
+
+func TestRenewingALogin(t *testing.T) {
+	m := manager(t)
+	mustProvision(t, m, "renewal")
+	mustProvision(t, m, "renewal_other")
+	dir := t.TempDir()
+	path := filepath.Join(dir, "api.json")
+	read := func() (c Credential) {
+		t.Helper()
+		raw, err := engine.ReadPrivate(path)
+		if err != nil || json.Unmarshal(raw, &c) != nil {
+			t.Fatal("unreadable credential: ", err)
+		}
+		return c
+	}
+	works := func(c Credential) bool {
+		conn, err := m.engine.ConnectAs(t.Context(), c.Database, c.User, c.Password)
+		if err != nil {
+			return false
+		}
+		closeConn(conn)
+		return true
+	}
+	renew := func() error {
+		_, err := m.RenewCredential(t.Context(), "renewal", "api", time.Hour, path)
+		return err
+	}
+	if renew() == nil {
+		t.Error("renewed a file that does not exist")
+	}
+	if _, err := m.IssueCredential(t.Context(), "renewal", "api", time.Minute, path); err != nil {
+		t.Fatal(err)
+	}
+	first := read()
+	if err := renew(); err != nil {
+		t.Fatal(err)
+	}
+	second := read()
+	if second.Password == first.Password || !second.ExpiresAt.After(first.ExpiresAt) || works(first) || !works(second) {
+		t.Error("the login was not renewed")
+	}
+
+	// Only one renewal of a file runs at a time.
+	lock, err := os.OpenFile(path+".lock", os.O_RDWR, 0o600)
+	if err != nil {
+		t.Fatal(err)
+	}
+	if err := syscall.Flock(int(lock.Fd()), syscall.LOCK_EX); err != nil {
+		t.Fatal(err)
+	}
+	if err := renew(); !errors.Is(err, ErrLocked) || read() != second {
+		t.Errorf("a second renewal at the same time: %v", err)
+	}
+	_ = lock.Close()
+
+	// The process is lost after the engine has the new password, and before the file does.
+	m.fault = func(name string) error {
+		if name == "renewed" {
+			return errors.New("lost")
+		}
+		return nil
+	}
+	if renew() == nil || works(read()) {
+		t.Fatal("the exercise did not interrupt the renewal")
+	}
+	m.fault = nil
+	if err := renew(); err != nil || !works(read()) {
+		t.Errorf("an interrupted renewal was not repaired: %v", err)
+	}
+	if _, err := os.Stat(path + ".next"); !errors.Is(err, os.ErrNotExist) {
+		t.Error("a second credential file stayed behind")
+	}
+
+	// It never touches another login, and never turns one on.
+	before := read()
+	if _, err := m.RenewCredential(t.Context(), "renewal_other", "api", time.Hour, path); err == nil {
+		t.Error("accepted a login that is off, in another project's file")
+	}
+	for _, role := range []string{"app", "owner", "deploy", ""} {
+		if _, err := m.RenewCredential(t.Context(), "renewal", role, time.Hour, path); err == nil {
+			t.Errorf("accepted role %q", role)
+		}
+	}
+	if _, err := m.IssueCredential(t.Context(), "renewal_other", "api", time.Hour, filepath.Join(dir, "other.json")); err != nil {
+		t.Fatal(err)
+	}
+	if _, err := m.RenewCredential(t.Context(), "renewal_other", "api", time.Hour, path); !errors.Is(err, ErrOtherCredential) {
+		t.Errorf("another project's file: %v", err)
+	}
+	if _, err := m.RenewCredential(t.Context(), "renewal", "api", MaxCredentialTTL+time.Second, path); err == nil {
+		t.Error("accepted a lifetime beyond the limit")
+	}
+	if read() != before || !works(before) {
+		t.Error("a refused renewal changed something")
+	}
+	if err := m.RevokeCredential(t.Context(), "renewal", "api"); err != nil {
+		t.Fatal(err)
+	}
+	if err := renew(); !errors.Is(err, ErrLoginOff) || works(read()) {
+		t.Errorf("a renewal turned a revoked login on: %v", err)
 	}
 }
 

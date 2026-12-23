@@ -19,6 +19,7 @@ import (
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
 	"github.com/GoreeCloud/database/internal/provision"
+	"github.com/GoreeCloud/database/internal/serve"
 )
 
 const (
@@ -44,6 +45,9 @@ Synthetic development engine only (all need --engine FILE):
   status --operation UUID                        show one operation
   issue --role ROLE --output FILE [--ttl 24h] PROJECT
                                                  write a new password to a private file
+  renew --role ROLE --output FILE [--ttl 24h] PROJECT
+                                                 replace the password in that file; refused
+                                                 for a login that is turned off
   revoke --role ROLE PROJECT                     disable a login and end its sessions
   rollback --operation UUID --confirm PROJECT PROJECT
                                                  remove a project that holds no objects
@@ -52,6 +56,8 @@ Synthetic development engine only (all need --engine FILE):
 
 Data API, on a private Unix socket:
   serve --config FILE                            answer row requests; see docs/DATA-API.md
+
+  probe --socket PATH                            report whether an API answers there
 
 Administration API, off unless its file turns it on:
   serve-admin --config FILE                      let named people manage projects by
@@ -120,6 +126,10 @@ var commands = map[string]command{
 		expires, err := m.IssueCredential(ctx, project, o.role, o.ttl, o.output)
 		return map[string]any{"project": project, "role": o.role, "file": o.output, "expires_at": expires}, err
 	}},
+	"renew": {[]string{"role", "output"}, true, func(ctx context.Context, m *control.Manager, o options, project string) (any, error) {
+		expires, err := m.RenewCredential(ctx, project, o.role, o.ttl, o.output)
+		return map[string]any{"project": project, "role": o.role, "file": o.output, "expires_at": expires}, err
+	}},
 	"revoke": {[]string{"role"}, true, func(ctx context.Context, m *control.Manager, o options, project string) (any, error) {
 		return map[string]string{"project": project, "role": o.role, "login": "revoked"}, m.RevokeCredential(ctx, project, o.role)
 	}},
@@ -165,6 +175,16 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 		}
 		return exitOK
 	}
+	if args[0] == "probe" {
+		if len(args) != 3 || args[1] != "--socket" {
+			return bad("probe needs --socket PATH")
+		}
+		if err := serve.Probe(ctx, args[2]); err != nil {
+			fmt.Fprintln(stderr, err)
+			return exitFailure
+		}
+		return exitOK
+	}
 	c, ok := commands[args[0]]
 	if !ok {
 		return bad("unknown command")
@@ -180,7 +200,7 @@ func run(ctx context.Context, args []string, out, stderr io.Writer) int {
 			"operation": &o.operation, "confirm": &o.confirm, "role": &o.role, "output": &o.output, "dir": &o.dir,
 		}[name], name, "", "")
 	}
-	if args[0] == "issue" {
+	if args[0] == "issue" || args[0] == "renew" {
 		set.DurationVar(&o.ttl, "ttl", 24*time.Hour, "")
 	}
 	if args[0] == "prune" {

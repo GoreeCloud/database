@@ -1,0 +1,44 @@
+# The data API as a service on the same machine as the engine and GoreeCloud
+# Identity. It publishes no port. Programs reach it through a private Unix socket.
+# Its only network is Identity's private network for services, which has no
+# internet access. Start it with scripts/start-data-api.sh, which sets every
+# variable.
+name: goreecloud-database-api
+services:
+  api:
+    image: ${GC_API_IMAGE:?}
+    pull_policy: never
+    restart: unless-stopped
+    user: ${GC_API_USER:?}
+    read_only: true
+    cap_drop: [ALL]
+    security_opt: ["no-new-privileges:true"]
+    mem_limit: 128m
+    memswap_limit: 128m
+    cpus: 1
+    pids_limit: 64
+    stop_grace_period: 40s
+    networks: [identity]
+    environment:
+      GOMEMLIMIT: 96MiB
+    volumes:
+      - ${GC_API_HOME:?}/config:/config:ro
+      - ${GC_API_HOME:?}/socket:/run/api
+      # Same path as on this machine, because each login file names it.
+      - ${GC_ENGINE_SOCKET:?}:${GC_ENGINE_SOCKET:?}:ro
+      # The certificate authorities that this machine trusts.
+      - /etc/ssl/certs/ca-certificates.crt:/etc/ssl/certs/ca-certificates.crt:ro
+    healthcheck:
+      test: [CMD, /gc-database, probe, --socket, /run/api/api.sock]
+      interval: 15s
+      timeout: 6s
+      retries: 3
+      start_period: 30s
+      start_interval: 1s
+    logging:
+      driver: json-file
+      options: {max-size: 10m, max-file: "3"}
+networks:
+  identity:
+    name: ${GC_IDENTITY_NETWORK:?}
+    external: true
