@@ -8,6 +8,7 @@
 - Added catalog migration 0003. Run `init` once after the update; records are kept.
 - Fixed: a refused `rollback` left a project unmanaged if anything in it differed from the plan. It now gets back the state it had. No data was at risk.
 - `prune` also removes old entries from the record of administration.
+- Fixed the recovery drill: it measured time with the clock of the day. A hosted machine set that clock back during a run, the drill got a negative duration, and it failed. It now uses the time since the machine started.
 
 ### 2026-12-23: administration API design
 
