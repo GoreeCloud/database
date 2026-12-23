@@ -29,7 +29,9 @@ trap cleanup EXIT
 
 pass() { echo "PASS $*"; }
 die() { echo "FAIL $*" >&2; exit 1; }
-now() { date +%s%3N; }
+# Milliseconds since the machine started. The time of day can be set back while
+# the drill runs, and a duration would then be negative.
+now() { local up; read -r up _ < /proc/uptime; echo "${up/./}0"; }
 must_fail() { # description, expected text, command...
   local what="$1" text="$2" out
   shift 2
