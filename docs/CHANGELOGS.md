@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-23: pgBackRest 2.60.2
+
+- The engine image now has pgBackRest 2.60.2. Its fixes include a backup check that could time out on PostgreSQL 17 and later. It restored a backup that 2.60.1 had made, and the recovery drill passed.
+- To update a running engine: build the image, set it as `image` in the backup configuration, and run `scripts/start-development-engine.sh`.
+
 ### 2026-12-23: tested with Identity's own build and passkeys
 
 - Both APIs are now tested with the account rules that the founder approved for GoreeCloud Identity: real Chromium, a simulated passkey device, recovery codes and no password grant. This runs on every pull request.

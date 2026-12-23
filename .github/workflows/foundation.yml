@@ -90,8 +90,8 @@ jobs:
           mkdir -p ~/.local/bin ~/.config/gc-database-backup/secrets/pgbackrest.d
           go build -trimpath -o ~/.local/bin/gc-database ./cmd/gc-database
           if scripts/start-development-engine.sh; then echo 'it started without a key' >&2; exit 1; fi
-          docker build -q -t gc-database-engine:18.7-2.60.1 deploy/engine
-          docker run --rm --network none --entrypoint gc-recovery gc-database-engine:18.7-2.60.1 new-key \
+          docker build -q -t gc-database-engine:18.7-2.60.2 deploy/engine
+          docker run --rm --network none --entrypoint gc-recovery gc-database-engine:18.7-2.60.2 new-key \
             > ~/.config/gc-database-backup/secrets/pgbackrest.d/key.conf
           scripts/start-development-engine.sh
           home=~/.local/share/goreecloud/database-development
