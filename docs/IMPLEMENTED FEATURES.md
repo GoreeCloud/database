@@ -21,6 +21,8 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Real sign-ins and ended access | A test with a disposable Keycloak 26.8.4, the engine that GoreeCloud Identity is built on: two people sign in, and a revoked token, a sign-out and a disabled account each stop the next request |
 | Separate rows for each person | Engine tests cover reads, changes, deletes, planted owners, another project, and 60 mixed requests on shared connections |
 | No silent overwriting | Engine tests send eight changes at once from one version, five times, and make one writer wait for another. One change wins each time, and the others are told |
+| Limits on requests | Engine tests show that one busy application, or one busy person, is held back while others are served |
+| One-year record of changes | Engine tests check both sides of the limit, more than one batch, a failing project, and that project code cannot run as the service |
 | Only declared tables | Engine tests try 21 names, including system tables, views and tables without row-level security |
 | Record of each change | Engine tests check caller, action and key, and that the API cannot read or alter the record |
 | Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |

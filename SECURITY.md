@@ -19,7 +19,9 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - The data API checks every token with GoreeCloud Identity while handling the request. If Identity cannot answer, the request is refused.
 - Tests try to reach another person's rows, another project and undeclared tables through the API, and mix callers on shared connections.
 - API errors carry a code only. The log never holds a token, a filter, a value or a person's ID.
-- Every change through the API is recorded with its caller, in the same transaction.
+- Every change through the API is recorded with its caller, in the same transaction. Entries are removed after one year.
+- The API limits the requests of each application and each person.
+- The API signs in to Identity with a private key, not a shared secret.
 - Copies go only to an enrolled drive. A changed or mostly missing source never overwrites a good copy.
 
 ## Known limits
@@ -28,7 +30,6 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - **The data API has not been used with the running Identity service.** Its tests use a stand-in for the many refusals, and the real engine for sign-in, revocation, sign-out and disabled accounts.
 - The API trusts the policies that a project writes. A policy of `USING (true)` shows every row to every allowed application.
 - The API's login can read any row if someone uses it outside the API and sets the caller name. Protect its credential file.
-- The API has no rate limit.
 - `gc_provisioner` administers every project role. Someone who holds its password can regain access to every project, so protect it like a superuser password.
 - PostgreSQL shows the names of all databases and roles to every login. Do not put private information in a project name.
 - A login can change its own password, but not its expiry date.

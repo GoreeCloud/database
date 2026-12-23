@@ -43,14 +43,20 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 1. Issue a login: `gc-database issue --engine engine.json --role api --output api-login.json family_notes`
 2. Make a directory with mode 0700 for the socket.
-3. Write a configuration with mode 0600:
+3. Make the key that this service signs in to Identity with. The command prints the public half, which goes to Identity. The private half never leaves the file.
+
+   ```sh
+   go run github.com/GoreeCloud/identity/integrations/oidc/accesstoken/cmd/client-key new --out identity.key
+   ```
+
+4. Write a configuration with mode 0600:
 
 ```json
 {
   "environment": "synthetic-development",
   "socket": "/absolute/path/private/api.sock",
   "issuer": "https://identity.example/realms/personal",
-  "secret_file": "/absolute/path/private/identity.secret",
+  "key_file": "/absolute/path/private/identity.key",
   "projects": {
     "family_notes": {
       "credential_file": "/absolute/path/private/api-login.json",
@@ -60,9 +66,9 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 }
 ```
 
-4. Run `gc-database serve --config api.json`
+5. Run `gc-database serve --config api.json`
 
-`ca_file` is optional and names a private PEM file for a test issuer. The server does not get the engine's administration password. When the login expires, issue a new one and restart.
+`ca_file` is optional and names a private PEM file for a test issuer. `requests_per_second` is optional in a project; see [limits on requests](#limits-on-requests). The server does not get the engine's administration password. When the login expires, issue a new one and restart.
 
 ## Requests
 
@@ -105,6 +111,16 @@ A list, or an answer with `select`, has no version. Read the single row before y
 
 To retry a `POST` safely, choose the key yourself. If the first attempt succeeded, the retry returns `conflict` instead of a second row.
 
+## Limits on requests
+
+| For | Limit | Answer beyond it |
+| --- | --- | --- |
+| One application in one project | 50 each second, and up to 150 at once. Change it with `requests_per_second` | 429 `too_many_requests` |
+| One person or service, in all applications together | 20 each second, and up to 60 at once | 503 `temporarily_unavailable` |
+| The whole server | 32 open checks with Identity | 503 `temporarily_unavailable` |
+
+These answers have a `Retry-After` header with the seconds to wait. A 503 without it means that Identity or the engine is not working. The last two limits come from Identity's shared module.
+
 ## Errors
 
 An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the server's log.
@@ -121,6 +137,7 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 | 413 | `body_too_large`, `answer_too_large` | Over 1 MiB in, or over 4 MiB out |
 | 422 | `invalid_value` | A value has the wrong type or breaks a rule |
 | 428 | `version_required` | A change or delete has no `If-Match` |
+| 429 | `too_many_requests` | The application sent too many requests |
 | 500 | `internal` | A fault in the project's own database code, or a defect |
 | 503 | `temporarily_unavailable` | Identity or the engine cannot answer now |
 
@@ -128,10 +145,12 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 
 Each change adds a row to `gc_meta.change` in the same transaction: time, caller, application, action, table and key. It never holds the values. The API can add to this record but cannot read or alter it. The project's owner role can.
 
+`gc-database prune --engine engine.json` removes entries older than one year from every project. `--keep-days` changes that; 30 is the least. A [timer](../deploy/engine/systemd) runs it every day. Removed entries stay in the encrypted backups until those expire, up to about two weeks later.
+
 ## Limits
 
 - No network listener. A qualified gateway must come first.
 - One table per request. No joins, functions, counts, bulk changes or live updates.
 - A duplicate key returns `conflict` even when the other row is hidden. Random keys, such as UUIDs, reveal nothing.
 - Every request asks Identity whether the token is still valid. Speed under load has not been measured.
-- The change record grows without limit; there is no retention rule yet.
+- Limits are counted in memory, for each running server. A restart starts them again.

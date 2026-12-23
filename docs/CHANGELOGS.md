@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-23: retention, limits and key sign-in
+
+- Added `prune`: removes entries older than one year from each project's record of changes, with a daily timer.
+- The data API limits the requests of each application, and of each person through Identity's module.
+- **Breaking:** the data API signs in to Identity with a key. `key_file` replaces `secret_file`. No server used the old setting.
+- Updated GoreeCloud Identity's access-token module and added `golang.org/x/time` for the limiter.
+
 ### 2026-12-22: row versions
 
 - The data API gives each row a version in the `ETag` header. **Breaking:** `PATCH` and `DELETE` now need `If-Match` with that version, or `*`. No application uses the API yet.

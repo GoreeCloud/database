@@ -45,7 +45,7 @@ func Refused(err error) bool {
 	return slices.ContainsFunc([]error{
 		ErrInvalidOperation, ErrOperationConflict, ErrOperationClosed, ErrOperationOpen, ErrOperationUnknown,
 		ErrOperationExhausted, ErrProjectExists, ErrProjectUnknown, ErrProjectNotReady, ErrCollision,
-		ErrNotEmpty, ErrBusy, ErrLocked, ErrMigrationChanged, ErrHistoryMismatch, ErrEngineRefused, ErrNotInitialized,
+		ErrNotEmpty, ErrBusy, ErrLocked, ErrMigrationChanged, ErrHistoryMismatch, ErrEngineRefused, ErrNotInitialized, ErrKeepDays,
 	}, func(refusal error) bool { return errors.Is(err, refusal) })
 }
 

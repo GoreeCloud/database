@@ -4,6 +4,7 @@ package api
 
 import (
 	"bytes"
+	"cmp"
 	"context"
 	"crypto/x509"
 	"encoding/json"
@@ -15,30 +16,38 @@ import (
 	"net/http"
 	"os"
 	"path/filepath"
-	"strings"
 	"time"
 
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
 	"github.com/GoreeCloud/database/internal/provision"
 	"github.com/GoreeCloud/identity/integrations/oidc/accesstoken"
+	"golang.org/x/time/rate"
 )
 
 // Audience is this service's client ID at Identity.
 const Audience = "database-api"
 
-const poolSize = 10 // Below the api role's own connection limit.
+const (
+	poolSize = 10 // Below the api role's own connection limit.
+	// How many requests one application may send to one project each second,
+	// unless the project names its own number. A burst may be three times that.
+	// Identity's module limits each person as well.
+	defaultRate = 50
+	burstFactor = 3
+)
 
 // Config is the operator's private definition of one API process. It holds no
 // engine administration credential.
 type Config struct {
 	Environment string `json:"environment"`
 	// Socket is the only way in. A network listener waits for a qualified gateway.
-	Socket     string             `json:"socket"`
-	Issuer     string             `json:"issuer"`
-	SecretFile string             `json:"secret_file"`
-	CAFile     string             `json:"ca_file,omitempty"`
-	Projects   map[string]Project `json:"projects"`
+	Socket string `json:"socket"`
+	Issuer string `json:"issuer"`
+	// KeyFile holds the private key this service signs in to Identity with.
+	KeyFile  string             `json:"key_file"`
+	CAFile   string             `json:"ca_file,omitempty"`
+	Projects map[string]Project `json:"projects"`
 }
 
 // Project names the login for one database and the clients that may use it.
@@ -46,6 +55,8 @@ type Project struct {
 	CredentialFile string `json:"credential_file"`
 	// Clients maps each allowed Identity client ID to person or service.
 	Clients map[string]accesstoken.CallerType `json:"clients"`
+	// RequestsPerSecond limits each application. Zero means the default.
+	RequestsPerSecond int `json:"requests_per_second,omitempty"`
 }
 
 func decode(path string, into any) error {
@@ -72,7 +83,7 @@ func loadConfig(path string) (c Config, err error) {
 	if c.Environment != engine.SyntheticDevelopment {
 		return fail("environment must be " + engine.SyntheticDevelopment)
 	}
-	if !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.SecretFile) || c.CAFile != "" && !filepath.IsAbs(c.CAFile) {
+	if !filepath.IsAbs(c.Socket) || !filepath.IsAbs(c.KeyFile) || c.CAFile != "" && !filepath.IsAbs(c.CAFile) {
 		return fail("paths must be absolute")
 	}
 	if len(c.Projects) == 0 {
@@ -84,6 +95,9 @@ func loadConfig(path string) (c Config, err error) {
 		}
 		if !filepath.IsAbs(p.CredentialFile) || len(p.Clients) == 0 {
 			return fail("each project needs a credential file and at least one client")
+		}
+		if p.RequestsPerSecond < 0 || p.RequestsPerSecond > 1000 {
+			return fail("requests_per_second must be 1 to 1000")
 		}
 		for _, kind := range p.Clients {
 			if kind != accesstoken.Person && kind != accesstoken.Service {
@@ -113,9 +127,9 @@ func (c Config) verifier(ctx context.Context) (*accesstoken.Verifier, error) {
 	if err != nil {
 		return nil, err
 	}
-	secret, err := engine.ReadPrivate(c.SecretFile)
+	key, err := accesstoken.LoadClientKey(c.KeyFile)
 	if err != nil {
-		return nil, fmt.Errorf("API secret: %w", err)
+		return nil, errors.New("API configuration: key_file is not a private P-256 key file (mode 0600)")
 	}
 	var roots *x509.CertPool
 	if c.CAFile != "" {
@@ -126,7 +140,7 @@ func (c Config) verifier(ctx context.Context) (*accesstoken.Verifier, error) {
 		}
 	}
 	v, err := accesstoken.Connect(ctx, accesstoken.Config{
-		Issuer: c.Issuer, Audience: Audience, Secret: strings.TrimRight(string(secret), "\r\n"), Callers: callers, RootCAs: roots,
+		Issuer: c.Issuer, Audience: Audience, Key: key, Callers: callers, RootCAs: roots,
 	})
 	if err != nil {
 		return nil, fmt.Errorf("connect to Identity: %w", err)
@@ -165,7 +179,12 @@ func open(ctx context.Context, name string, p Project) (*project, error) {
 		pool.Close()
 		return nil, fmt.Errorf("open %s: %w", name, control.ErrEngineRefused)
 	}
-	return &project{name, p.Clients, pool}, nil
+	limits := map[string]*rate.Limiter{}
+	for id := range p.Clients {
+		each := cmp.Or(p.RequestsPerSecond, defaultRate)
+		limits[id] = rate.NewLimiter(rate.Limit(each), burstFactor*each)
+	}
+	return &project{name, p.Clients, limits, pool}, nil
 }
 
 // Serve runs until ctx ends. Only the user that started it can reach the socket.
