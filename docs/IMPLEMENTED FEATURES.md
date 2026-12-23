@@ -24,6 +24,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | Limits on requests | Engine tests show that one busy application, or one busy person, is held back while others are served |
 | One-year record of changes | Engine tests check both sides of the limit, more than one batch, a failing project, and that project code cannot run as the service |
 | Measured speed | `scripts/load-test.sh` on 100,000 rows. Hosted CI runs a short version to check the answers, not the times |
+| Administration API, switched off | Engine tests cover who may use it, plans, new sign-ins, limits, a stolen token and nine interruptions; see [the list](ADMIN-API.md#checked-so-far) |
 | Only declared tables | Engine tests try 21 names, including system tables, views and tables without row-level security |
 | Record of each change | Engine tests check caller, action and key, and that the API cannot read or alter the record |
 | Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |

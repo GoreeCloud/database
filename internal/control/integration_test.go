@@ -386,6 +386,44 @@ func TestVerifyReportsDrift(t *testing.T) {
 	}
 }
 
+// A refused rollback must not cost the project anything, also when someone has
+// changed it by hand.
+func TestRefusedRollbackKeepsAChangedProjectManaged(t *testing.T) {
+	m := manager(t)
+	mustProvision(t, m, "handmade")
+	allow(t, superuser(t, "gc_handmade"), "CREATE TABLE app.by_hand (id int)")
+	before, err := m.Verify(t.Context(), "handmade")
+	if err != nil || len(before) == 0 {
+		t.Fatalf("the change by hand is not reported: %v %v", before, err)
+	}
+	if _, err := m.Rollback(t.Context(), newID(), "handmade"); !errors.Is(err, ErrNotEmpty) && !errors.Is(err, ErrBusy) {
+		t.Fatalf("rollback: %v", err)
+	}
+	if after, err := m.Verify(t.Context(), "handmade"); err != nil || fmt.Sprint(after) != fmt.Sprint(before) {
+		t.Errorf("after a refused rollback: %v %v", after, err)
+	}
+	login(t, m, "handmade", "app")
+
+	// One that was never finished is still not ready.
+	m.fault = func(step string) error {
+		if step == "schema" {
+			return errors.New("synthetic")
+		}
+		return nil
+	}
+	if _, err := m.Provision(t.Context(), newID(), "halfmade"); err == nil {
+		t.Fatal("not interrupted")
+	}
+	m.fault = nil
+	allow(t, superuser(t, "gc_halfmade"), "CREATE TABLE public.by_hand (id int)")
+	if _, err := m.Rollback(t.Context(), newID(), "halfmade"); !errors.Is(err, ErrNotEmpty) && !errors.Is(err, ErrBusy) {
+		t.Fatalf("rollback: %v", err)
+	}
+	if _, err := m.Verify(t.Context(), "halfmade"); !errors.Is(err, ErrProjectNotReady) {
+		t.Errorf("an unfinished project became ready: %v", err)
+	}
+}
+
 func TestRollbackRemovesOnlyEmptyProjects(t *testing.T) {
 	m := manager(t)
 	mustProvision(t, m, "undo")

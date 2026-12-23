@@ -22,10 +22,12 @@ Report a vulnerability to the maintainer through a private channel, not a public
 - Every change through the API is recorded with its caller, in the same transaction. Entries are removed after one year.
 - The API limits the requests of each application and each person.
 - The API signs in to Identity with a private key, not a shared secret.
+- The administration API is switched off by default. It accepts only named people, through one application, with a new sign-in for each change. It has no action that reaches rows or passwords.
 - Copies go only to an enrolled drive. A changed or mostly missing source never overwrites a good copy.
 
 ## Known limits
 
+- A flaw that runs an attacker's code inside the administration API would reach every project, because that process holds the `gc_provisioner` password. It needs its own operating system account before real data.
 - **The administration commands have no caller authorization.** Anyone who can read the engine file can use every command.
 - **The data API has not been used with the running Identity service.** Its tests use a stand-in for the many refusals, and the real engine for sign-in, revocation, sign-out and disabled accounts.
 - The API trusts the policies that a project writes. A policy of `USING (true)` shows every row to every allowed application.

@@ -13,6 +13,10 @@ gc-database serve (private Unix socket)
   -> GoreeCloud Identity access-token module    who is calling, checked online
   -> internal/api        one transaction per request, as the project's api role
   -> PostgreSQL          grants and row-level security decide
+
+gc-database serve-admin (private Unix socket, switched off)
+  -> internal/admin      named people, one application, plans, new sign-in
+  -> internal/control    the same repeatable operations as the CLI
 ```
 
 **One database per project.** Project `notes` gets database `gc_notes` and six roles:
@@ -52,6 +56,8 @@ gc-database serve (private Unix socket)
 
 **The API signs in to Identity with a key.** No shared secret exists: Identity holds only the public half.
 
+**Remote administration cannot reach stored data.** The two APIs are separate programs with separate Identity service names, so a token for one never works at the other. Actions that could read, change or destroy rows, or give out a password, exist only as commands on the server.
+
 **A hidden thing and a missing thing look the same.** Both answer `not_found`.
 
 **Recovery covers the engine, not one project.** A physical backup keeps the catalog and every project at the same moment, so operation IDs still work after a restore. `gc-recovery`, inside the engine image, is a small guard around pgBackRest: it refuses weak versions, open key files and used data directories. A restored engine does not archive until an operator turns it on, so a test restore cannot damage the repository.
@@ -66,4 +72,4 @@ gc-database serve (private Unix socket)
 
 ## Planned
 
-Studio and SDK clients will use the data API through a qualified gateway, and a second API for [administration](docs/ADMIN-API.md), which is designed and not built. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.
+Studio and SDK clients will use the data API through a qualified gateway, and a second API for [administration](docs/ADMIN-API.md), which is built and switched off. Each product keeps ownership of its data. SQLite clients will synchronize through Open Sync. Engine ports will stay private.

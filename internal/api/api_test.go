@@ -3,22 +3,14 @@ package api
 import (
 	"bytes"
 	"context"
-	"crypto"
-	"crypto/ecdsa"
-	"crypto/elliptic"
 	"crypto/rand"
-	"crypto/rsa"
-	"crypto/sha256"
-	"encoding/base64"
 	"encoding/json"
 	"encoding/pem"
 	"fmt"
 	"io"
 	"maps"
-	"math/big"
 	"net"
 	"net/http"
-	"net/http/httptest"
 	"os"
 	"path/filepath"
 	"strings"
@@ -28,164 +20,18 @@ import (
 
 	"github.com/GoreeCloud/database/internal/control"
 	"github.com/GoreeCloud/database/internal/engine"
+	"github.com/GoreeCloud/database/internal/identitytest"
+	"github.com/GoreeCloud/database/internal/serve"
 	"github.com/GoreeCloud/identity/integrations/oidc/accesstoken"
 )
 
 // These tests run the real server, the real token module and a real engine.
 // Only Identity is a stand-in, with keys made for the test.
 
-type claims map[string]any
-
-var signingKey, strangerKey = newKey(), newKey()
-
-func newKey() *rsa.PrivateKey {
-	key, err := rsa.GenerateKey(rand.Reader, 2048)
-	if err != nil {
-		panic(err)
-	}
-	return key
-}
-
-type identity struct {
-	*httptest.Server
-	mu      sync.Mutex
-	issued  map[string]claims
-	broken  bool
-	counter int
-	public  *ecdsa.PublicKey // The key registered for this service.
-	used    map[string]bool
-}
-
-// signedIn accepts one assertion once, if the registered key signed it.
-func (i *identity) signedIn(kind, assertion string) bool {
-	parts := strings.Split(assertion, ".")
-	if kind != "urn:ietf:params:oauth:client-assertion-type:jwt-bearer" || len(parts) != 3 || i.public == nil {
-		return false
-	}
-	digest := sha256.Sum256([]byte(parts[0] + "." + parts[1]))
-	signature, _ := base64.RawURLEncoding.DecodeString(parts[2])
-	body, _ := base64.RawURLEncoding.DecodeString(parts[1])
-	var c struct {
-		Issuer   string `json:"iss"`
-		Subject  string `json:"sub"`
-		Audience string `json:"aud"`
-		ID       string `json:"jti"`
-		Expiry   int64  `json:"exp"`
-	}
-	if len(signature) != 64 || json.Unmarshal(body, &c) != nil {
-		return false
-	}
-	if c.Issuer != Audience || c.Subject != Audience || c.Audience != i.name() || c.Expiry < time.Now().Unix() || c.ID == "" || i.used[c.ID] {
-		return false
-	}
-	i.used[c.ID] = true
-	return ecdsa.Verify(i.public, digest[:], new(big.Int).SetBytes(signature[:32]), new(big.Int).SetBytes(signature[32:]))
-}
-
-// serviceKey makes the key file of this service and returns its public half.
-func serviceKey(t *testing.T, path string) (*ecdsa.PublicKey, []byte) {
-	t.Helper()
-	key, err := accesstoken.NewClientKey()
-	if err != nil {
-		t.Fatal(err)
-	}
-	if err := key.Save(path); err != nil {
-		t.Fatal(err)
-	}
-	set, err := accesstoken.PublicKeys(key)
-	if err != nil {
-		t.Fatal(err)
-	}
-	var parsed struct{ Keys []struct{ X, Y string } }
-	if err := json.Unmarshal(set, &parsed); err != nil {
-		t.Fatal(err)
-	}
-	number := func(text string) *big.Int {
-		raw, err := base64.RawURLEncoding.DecodeString(text)
-		if err != nil {
-			t.Fatal(err)
-		}
-		return new(big.Int).SetBytes(raw)
-	}
-	return &ecdsa.PublicKey{Curve: elliptic.P256(), X: number(parsed.Keys[0].X), Y: number(parsed.Keys[0].Y)}, set
-}
-
-func (i *identity) name() string { return i.URL + "/realms/personal" }
-
-func newIdentity(t *testing.T) *identity {
-	t.Helper()
-	i := &identity{issued: map[string]claims{}, used: map[string]bool{}}
-	i.Server = httptest.NewTLSServer(http.HandlerFunc(func(w http.ResponseWriter, r *http.Request) {
-		i.mu.Lock()
-		defer i.mu.Unlock()
-		w.Header().Set("Content-Type", "application/json")
-		var out any
-		switch r.URL.Path[strings.LastIndex(r.URL.Path, "/")+1:] {
-		case "openid-configuration":
-			out = claims{"issuer": i.name(), "jwks_uri": i.name() + "/certs", "introspection_endpoint": i.name() + "/introspect"}
-		case "certs":
-			out = claims{"keys": []claims{{"kty": "RSA", "kid": "current", "alg": "RS256", "use": "sig",
-				"n": encode(signingKey.N.Bytes()), "e": encode(big.NewInt(int64(signingKey.E)).Bytes())}}}
-		case "introspect":
-			if i.broken || !i.signedIn(r.PostFormValue("client_assertion_type"), r.PostFormValue("client_assertion")) {
-				w.WriteHeader(http.StatusInternalServerError)
-				return
-			}
-			out = claims{"active": false}
-			if live, ok := i.issued[r.PostFormValue("token")]; ok {
-				out = live
-			}
-		}
-		_ = json.NewEncoder(w).Encode(out)
-	}))
-	t.Cleanup(i.Close)
-	return i
-}
-
-func encode(b []byte) string { return base64.RawURLEncoding.EncodeToString(b) }
-
-func sign(t *testing.T, key *rsa.PrivateKey, kind string, c claims) string {
-	t.Helper()
-	header, _ := json.Marshal(claims{"alg": "RS256", "kid": "current", "typ": kind})
-	body, _ := json.Marshal(c)
-	text := encode(header) + "." + encode(body)
-	digest := sha256.Sum256([]byte(text))
-	signature, err := rsa.SignPKCS1v15(nil, key, crypto.SHA256, digest[:])
-	if err != nil {
-		t.Fatal(err)
-	}
-	return text + "." + encode(signature)
-}
-
-// token issues a live token. A change with a nil value removes the claim.
-func (i *identity) token(t *testing.T, subject string, changes claims) string {
-	t.Helper()
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	i.counter++
-	now := time.Now().Unix()
-	c := claims{"iss": i.name(), "aud": Audience, "sub": subject, "client_id": "notes-app", "azp": "notes-app",
-		"scope": "openid " + ReadScope + " " + WriteScope, "jti": fmt.Sprint("token-", i.counter), "iat": now, "exp": now + 300, "auth_time": now - 60}
-	for name, value := range changes {
-		if c[name] = value; value == nil {
-			delete(c, name)
-		}
-	}
-	token := sign(t, signingKey, "at+jwt", c)
-	live := maps.Clone(c)
-	live["active"] = true
-	i.issued[token] = live
-	return token
-}
-
-func (i *identity) set(change func()) {
-	i.mu.Lock()
-	defer i.mu.Unlock()
-	change()
-}
+type claims = identitytest.Claims
 
 type fixture struct {
-	*identity
+	*identitytest.Identity
 	t      *testing.T
 	client *http.Client
 	log    *bytes.Buffer
@@ -268,19 +114,19 @@ func start(t *testing.T, project string, change func(*Config)) *fixture {
 	if err := m.Init(t.Context()); err != nil {
 		t.Fatal(err)
 	}
-	i := newIdentity(t)
+	i := identitytest.New(t, Audience, claims{"client_id": "notes-app", "azp": "notes-app", "scope": "openid " + ReadScope + " " + WriteScope})
 	// A socket path is short, so it cannot be in the long test directory.
 	dir, err := os.MkdirTemp("", "gc-api")
 	if err != nil {
 		t.Fatal(err)
 	}
 	t.Cleanup(func() { _ = os.RemoveAll(dir) })
-	f := &fixture{identity: i, t: t, log: &bytes.Buffer{}}
-	config := Config{Environment: engine.SyntheticDevelopment, Socket: filepath.Join(dir, "api.sock"), Issuer: i.name(),
+	f := &fixture{Identity: i, t: t, log: &bytes.Buffer{}}
+	config := Config{Environment: engine.SyntheticDevelopment, Socket: filepath.Join(dir, "api.sock"), Issuer: i.Name(),
 		KeyFile:  filepath.Join(dir, "identity.key"),
 		CAFile:   private(t, filepath.Join(dir, "ca.pem"), pem.EncodeToMemory(&pem.Block{Type: "CERTIFICATE", Bytes: i.Certificate().Raw})),
 		Projects: map[string]Project{}}
-	i.public, _ = serviceKey(t, config.KeyFile)
+	i.Public, _ = identitytest.ServiceKey(t, config.KeyFile)
 	for name, clients := range map[string]map[string]accesstoken.CallerType{
 		project:            {"notes-app": accesstoken.Person, "notes-worker": accesstoken.Service},
 		project + "_other": {"other-app": accesstoken.Person},
@@ -318,7 +164,7 @@ func start(t *testing.T, project string, change func(*Config)) *fixture {
 				}
 			}
 			f.api = &engineLogin{config: c, database: "gc_" + name}
-			if err := decode(credential, &f.api.Credential); err != nil {
+			if err := serve.Decode(credential, &f.api.Credential); err != nil {
 				t.Fatal(err)
 			}
 		}
@@ -421,44 +267,44 @@ func failure(code string) string { return `{"error":{"code":"` + code + `"}}` }
 func TestTokensAreRefused(t *testing.T) {
 	f := start(t, "api_token", nil)
 	path := "/v1/api_token/note"
-	good := f.token(t, "person-1", nil)
+	good := f.Token(t, "person-1", nil)
 	f.want(200, "GET", path, good, "", `{"rows":[]}`)
 
 	now := time.Now().Unix()
-	forged := claims{"iss": f.name(), "aud": Audience, "sub": "person-1", "client_id": "notes-app", "azp": "notes-app",
+	forged := claims{"iss": f.Name(), "aud": Audience, "sub": "person-1", "client_id": "notes-app", "azp": "notes-app",
 		"scope": ReadScope, "jti": "forged", "iat": now, "exp": now + 300}
-	stranger, identityToken := sign(t, strangerKey, "at+jwt", forged), sign(t, signingKey, "JWT", forged)
-	f.set(func() {
+	stranger, identityToken := identitytest.Sign(t, identitytest.StrangerKey, "at+jwt", forged), identitytest.Sign(t, identitytest.SigningKey, "JWT", forged)
+	f.Set(func() {
 		live := maps.Clone(forged)
 		live["active"] = true
-		f.issued[stranger], f.issued[identityToken] = live, live
+		f.Issued[stranger], f.Issued[identityToken] = live, live
 	})
-	revoked := f.token(t, "person-1", nil)
+	revoked := f.Token(t, "person-1", nil)
 	f.want(200, "GET", path, revoked, "")
-	f.set(func() { delete(f.issued, revoked) })
+	f.Set(func() { delete(f.Issued, revoked) })
 	for name, token := range map[string]string{
 		"missing": "", "garbage": "x.y.z", "altered": good[:len(good)-8] + "AAAAAAAA", "another key": stranger, "identity token": identityToken,
 		"revoked":         revoked,
-		"expired":         f.token(t, "person-1", claims{"iat": now - 400, "exp": now - 100}),
-		"other audience":  f.token(t, "person-1", claims{"aud": "mesh-api"}),
-		"two audiences":   f.token(t, "person-1", claims{"aud": []string{Audience, "mesh-api"}}),
-		"other issuer":    f.token(t, "person-1", claims{"iss": f.URL + "/realms/other"}),
-		"unlisted client": f.token(t, "person-1", claims{"client_id": "stranger-app", "azp": "stranger-app"}),
+		"expired":         f.Token(t, "person-1", claims{"iat": now - 400, "exp": now - 100}),
+		"other audience":  f.Token(t, "person-1", claims{"aud": "mesh-api"}),
+		"two audiences":   f.Token(t, "person-1", claims{"aud": []string{Audience, "mesh-api"}}),
+		"other issuer":    f.Token(t, "person-1", claims{"iss": f.URL + "/realms/other"}),
+		"unlisted client": f.Token(t, "person-1", claims{"client_id": "stranger-app", "azp": "stranger-app"}),
 	} {
 		response, text := f.send("GET", path, token, "")
 		if response.StatusCode != 401 || text != failure("invalid_token") || response.Header.Get("WWW-Authenticate") != `Bearer error="invalid_token"` {
 			t.Errorf("%s: %d %s", name, response.StatusCode, text)
 		}
 	}
-	readOnly := f.token(t, "person-1", claims{"scope": ReadScope})
-	writeOnly := f.token(t, "person-1", claims{"scope": WriteScope})
+	readOnly := f.Token(t, "person-1", claims{"scope": ReadScope})
+	writeOnly := f.Token(t, "person-1", claims{"scope": WriteScope})
 	f.want(200, "GET", path, readOnly, "")
 	f.want(201, "POST", path, writeOnly, `{"title":"x"}`)
 	f.want(403, "GET", path, writeOnly, "", failure("insufficient_scope"))
 	f.want(403, "POST", path, readOnly, `{"title":"x"}`, failure("insufficient_scope"))
 	f.want(403, "PATCH", path+"/1", readOnly, `{"title":"x"}`, failure("insufficient_scope"))
 	f.want(403, "DELETE", path+"/1", readOnly, "", failure("insufficient_scope"))
-	f.want(403, "GET", path, f.token(t, "person-1", claims{"scope": ReadScope + ".all database.rows"}), "", failure("insufficient_scope"))
+	f.want(403, "GET", path, f.Token(t, "person-1", claims{"scope": ReadScope + ".all database.rows"}), "", failure("insufficient_scope"))
 
 	// A token in the URL is not a token, and two headers are ambiguous.
 	f.want(401, "GET", path+"?access_token="+good, "", "")
@@ -473,18 +319,18 @@ func TestTokensAreRefused(t *testing.T) {
 	}
 
 	// When Identity is down, nothing is served, not even to a known token.
-	f.set(func() { f.broken = true })
+	f.Set(func() { f.Broken = true })
 	f.want(503, "GET", path, good, "", failure(accesstoken.Unavailable))
 	f.want(503, "DELETE", path+"/1", good, "", failure(accesstoken.Unavailable))
-	f.set(func() { f.broken = false })
+	f.Set(func() { f.Broken = false })
 	f.want(200, "GET", path, good, "")
 }
 
 func TestPeopleAndProjectsStayApart(t *testing.T) {
 	f := start(t, "api_apart", nil)
 	path := "/v1/api_apart/note"
-	one, two := f.token(t, "person-1", nil), f.token(t, "person-2", nil)
-	f.want(201, "POST", path, one, `{"id":1,"title":"first"}`, `"owner":"`+f.name()+`#person-1"`)
+	one, two := f.Token(t, "person-1", nil), f.Token(t, "person-2", nil)
+	f.want(201, "POST", path, one, `{"id":1,"title":"first"}`, `"owner":"`+f.Name()+`#person-1"`)
 	f.want(201, "POST", path, two, `{"id":2,"title":"second"}`)
 
 	if text := f.want(200, "GET", path, one, "", "first"); strings.Contains(text, "second") {
@@ -495,19 +341,19 @@ func TestPeopleAndProjectsStayApart(t *testing.T) {
 	f.want(404, "GET", path+"/2", one, "", same)
 	f.want(404, "PATCH", path+"/2", one, `{"title":"taken"}`, same)
 	f.want(404, "DELETE", path+"/2", one, "", same)
-	f.want(403, "POST", path, one, `{"title":"planted","owner":"`+f.name()+`#person-2"}`, failure("forbidden"))
-	f.want(403, "PATCH", path+"/1", one, `{"owner":"`+f.name()+`#person-2"}`, failure("forbidden"))
+	f.want(403, "POST", path, one, `{"title":"planted","owner":"`+f.Name()+`#person-2"}`, failure("forbidden"))
+	f.want(403, "PATCH", path+"/1", one, `{"owner":"`+f.Name()+`#person-2"}`, failure("forbidden"))
 	f.want(200, "GET", path+"/2", two, "", "second")
 
 	// The same person on a client of the other project reaches only that one.
-	other := f.token(t, "person-1", claims{"client_id": "other-app", "azp": "other-app"})
+	other := f.Token(t, "person-1", claims{"client_id": "other-app", "azp": "other-app"})
 	f.want(200, "GET", "/v1/api_apart_other/note", other, "", `{"rows":[]}`)
 	f.want(404, "GET", path, other, "", same)
 	f.want(404, "GET", "/v1/api_apart_other/note", one, "", same)
 	f.want(404, "GET", "/v1/api_absent/note", one, "", same)
 
 	// A service has its own identity and gets no person's rows.
-	worker := f.token(t, "worker-1", claims{"client_id": "notes-worker", "azp": "notes-worker", "auth_time": nil})
+	worker := f.Token(t, "worker-1", claims{"client_id": "notes-worker", "azp": "notes-worker", "auth_time": nil})
 	f.want(200, "GET", path, worker, "", `{"rows":[]}`)
 
 	// Many requests share few connections; no caller leaks into another.
@@ -529,7 +375,7 @@ func TestPeopleAndProjectsStayApart(t *testing.T) {
 
 func TestOnlyDeclaredTablesAreServed(t *testing.T) {
 	f := start(t, "api_tables", nil)
-	token := f.token(t, "person-1", nil)
+	token := f.Token(t, "person-1", nil)
 	for _, name := range []string{"private", "unprotected", "keyless", "pair", "peek", "absent", "NOTE", "note;", "app.note",
 		"note%22", "note%2F1", "gc_meta.change", "change", "migration", "pg_authid", "pg_class", "", ".", "..", "note/1/2", "note/"} {
 		f.want(404, "GET", "/v1/api_tables/"+name, token, "", failure("not_found"))
@@ -556,7 +402,7 @@ func TestOnlyDeclaredTablesAreServed(t *testing.T) {
 
 func TestReadAndWriteRows(t *testing.T) {
 	f := start(t, "api_rows", nil)
-	path, token := "/v1/api_rows/note", f.token(t, "person-1", nil)
+	path, token := "/v1/api_rows/note", f.Token(t, "person-1", nil)
 	created := f.want(201, "POST", path, token, `{"title":"synthetic","extra":{"a":[1,null]}}`, `"done":false`, `"extra":{"a": [1, null]}`)
 	if strings.Contains(created, "hidden") {
 		t.Errorf("an answer shows a column without a grant: %s", created)
@@ -615,7 +461,7 @@ func TestReadAndWriteRows(t *testing.T) {
 	}
 	defer conn.Close(context.WithoutCancel(t.Context()))
 	if err := conn.QueryRow(t.Context(), `SELECT string_agg(action || ' ' || relation || ' ' || row_key, ',' ORDER BY id)
-		FROM gc_meta.change WHERE caller = $1 AND client = 'notes-app' AND id <= 3`, f.name()+"#person-1").Scan(&changes); err != nil {
+		FROM gc_meta.change WHERE caller = $1 AND client = 'notes-app' AND id <= 3`, f.Name()+"#person-1").Scan(&changes); err != nil {
 		t.Fatal(err)
 	}
 	if want := fmt.Sprintf("insert note %[1]d,update note %[1]d,delete note %[1]d", row.ID); changes != want {
@@ -641,7 +487,7 @@ func TestReadAndWriteRows(t *testing.T) {
 
 func TestBadRequestsRevealNothing(t *testing.T) {
 	f := start(t, "api_bad", nil)
-	path, token := "/v1/api_bad/note", f.token(t, "person-1", nil)
+	path, token := "/v1/api_bad/note", f.Token(t, "person-1", nil)
 	f.want(201, "POST", path, token, `{"id":1,"title":"synthetic"}`)
 	for _, query := range []string{"limit=0", "limit=201", "limit=x", "limit=1&limit=2", "order=id", "order=asc;drop", "select=", "select=hidden", "select=id,id",
 		"select=*", "select=id::text", "filter=hidden.eq.x", "filter=ctid.eq.(0,1)", "filter=title.like.x", "filter=title.eq", "filter=title.is.true",
@@ -701,7 +547,7 @@ func TestBadRequestsRevealNothing(t *testing.T) {
 
 func TestChangesNeedTheCurrentVersion(t *testing.T) {
 	f := start(t, "api_version", nil)
-	path, token := "/v1/api_version/note", f.token(t, "person-1", nil)
+	path, token := "/v1/api_version/note", f.Token(t, "person-1", nil)
 	tag := func(response *http.Response) string { return response.Header.Get("ETag") }
 	created, _ := f.send("POST", path, token, `{"id":1,"title":"é \"quoted\" \u2028","extra":{"b":1.50,"a":[null]}}`)
 	first := tag(created)
@@ -748,7 +594,7 @@ func TestChangesNeedTheCurrentVersion(t *testing.T) {
 	f.want(200, "GET", path+"/1", token, "", "second")
 
 	// Another person's row stays unknown, whatever version is sent.
-	other := f.token(t, "person-2", nil)
+	other := f.Token(t, "person-2", nil)
 	for _, version := range []string{first, second} {
 		if response, text := f.sendIf([]string{version}, "PATCH", path+"/1", other, `{"title":"x"}`); response.StatusCode != 404 || text != failure("not_found") {
 			t.Errorf("another person: %d %s", response.StatusCode, text)
@@ -783,7 +629,7 @@ func TestChangesNeedTheCurrentVersion(t *testing.T) {
 	}
 	defer conn.Close(context.WithoutCancel(t.Context()))
 	read, _ = f.send("GET", path+"/1", token, "")
-	for _, sql := range []string{"BEGIN", "SELECT set_config('gc.caller', '" + f.name() + "#person-1', true)", "UPDATE app.note SET title = 'first writer' WHERE id = 1"} {
+	for _, sql := range []string{"BEGIN", "SELECT set_config('gc.caller', '" + f.Name() + "#person-1', true)", "UPDATE app.note SET title = 'first writer' WHERE id = 1"} {
 		if _, err := conn.Exec(t.Context(), sql); err != nil {
 			t.Fatal(err)
 		}
@@ -835,7 +681,7 @@ func TestRequestsAreLimited(t *testing.T) {
 	})
 	f.strict = true
 	path := "/v1/api_limit/note"
-	one, two := f.token(t, "person-1", nil), f.token(t, "person-2", nil)
+	one, two := f.Token(t, "person-1", nil), f.Token(t, "person-2", nil)
 	results := map[int]int{}
 	for n := range 12 {
 		token := []string{one, two}[n%2]
@@ -850,9 +696,9 @@ func TestRequestsAreLimited(t *testing.T) {
 		t.Errorf("one application: %v", results)
 	}
 	// Another application has its own allowance.
-	worker := f.token(t, "worker-1", claims{"client_id": "notes-worker", "azp": "notes-worker", "auth_time": nil})
+	worker := f.Token(t, "worker-1", claims{"client_id": "notes-worker", "azp": "notes-worker", "auth_time": nil})
 	f.want(200, "GET", path, worker, "")
-	other := f.token(t, "person-1", claims{"client_id": "other-app", "azp": "other-app"})
+	other := f.Token(t, "person-1", claims{"client_id": "other-app", "azp": "other-app"})
 	f.want(200, "GET", "/v1/api_limit_other/note", other, "")
 	time.Sleep(1100 * time.Millisecond)
 	f.want(200, "GET", path, one, "")
@@ -871,10 +717,10 @@ func TestRequestsAreLimited(t *testing.T) {
 	if limited == 0 {
 		t.Error("one person sent 200 requests without a limit")
 	}
-	f.want(200, "GET", "/v1/api_limit_other/note", f.token(t, "person-3", claims{"client_id": "other-app", "azp": "other-app"}), "")
+	f.want(200, "GET", "/v1/api_limit_other/note", f.Token(t, "person-3", claims{"client_id": "other-app", "azp": "other-app"}), "")
 	// Without a limit there is nothing to wait for.
-	f.set(func() { f.broken = true })
-	if response, _ := f.send("GET", "/v1/api_limit_other/note", f.token(t, "person-4", claims{"client_id": "other-app", "azp": "other-app"}), ""); response.StatusCode != 503 || response.Header.Get("Retry-After") != "" {
+	f.Set(func() { f.Broken = true })
+	if response, _ := f.send("GET", "/v1/api_limit_other/note", f.Token(t, "person-4", claims{"client_id": "other-app", "azp": "other-app"}), ""); response.StatusCode != 503 || response.Header.Get("Retry-After") != "" {
 		t.Errorf("outage: %d", response.StatusCode)
 	}
 }
@@ -891,7 +737,7 @@ func TestDocumentedExample(t *testing.T) {
 	if !found {
 		t.Fatal("the guide has no example")
 	}
-	one, two := f.token(t, "person-1", nil), f.token(t, "person-2", nil)
+	one, two := f.Token(t, "person-1", nil), f.Token(t, "person-2", nil)
 	path := "/v1/api_guide/shared"
 	f.want(404, "GET", path, one, "")
 	f.migrate(strings.NewReplacer("gc_family_notes_api", "gc_api_guide_api", "app.note", "app.shared").Replace(sql))
@@ -945,7 +791,7 @@ func TestServeRefusesUnsafeSettings(t *testing.T) {
 	})
 	attempt("open key file", func(c *Config) {
 		c.KeyFile = filepath.Join(dir, "open.key")
-		serviceKey(t, c.KeyFile)
+		identitytest.ServiceKey(t, c.KeyFile)
 		if err := os.Chmod(c.KeyFile, 0o644); err != nil {
 			t.Fatal(err)
 		}

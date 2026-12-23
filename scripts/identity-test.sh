@@ -1,5 +1,5 @@
 #!/usr/bin/env bash
-# Tests the data API with the engine behind GoreeCloud Identity. The engine is
+# Tests both APIs with the engine behind GoreeCloud Identity. The engine is
 # disposable: it keeps its data in memory, listens only on this machine, and
 # gets a realm, people and secrets that exist for one run.
 set -euo pipefail

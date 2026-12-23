@@ -56,7 +56,7 @@ export GC_DATABASE_TEST_ENGINE="$work/engine.json" GC_DATABASE_TEST_SUPERUSER="$
 cd "$root"
 status=0
 # One package at a time: some tests weaken the shared engine on purpose.
-go test -p 1 -count=1 -timeout 5m "$@" ./internal/control/ ./internal/api/ ./cmd/gc-database/ || status=$?
+go test -p 1 -count=1 -timeout 5m "$@" ./internal/control/ ./internal/api/ ./internal/admin/ ./cmd/gc-database/ || status=$?
 # No plaintext password may reach the engine log, even with DDL logging on.
 docker logs "$name" > "$work/engine.log" 2>&1
 for role in superuser provisioner; do

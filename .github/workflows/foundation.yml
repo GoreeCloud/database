@@ -60,11 +60,11 @@ jobs:
           go-version: '1.27.5'
           cache: false
       - run: go vet -tags identity ./...
-      - name: Data API with a disposable Identity engine
+      - name: Both APIs with a disposable Identity engine
         run: |
           set -o pipefail
           scripts/identity-test.sh -v | tee identity.log
-          grep -E '^--- PASS: TestWithTheIdentityEngine' identity.log
+          test "$(grep -c '^--- PASS: TestWithTheIdentityEngine' identity.log)" = 2
   recovery-drill:
     runs-on: ubuntu-latest
     timeout-minutes: 20

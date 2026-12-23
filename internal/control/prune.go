@@ -35,7 +35,7 @@ type Pruned struct {
 }
 
 // Prune removes entries older than keepDays from the record of changes of every
-// ready project. A project that fails does not stop the others.
+// ready project, and from the record of administration. A project that fails does not stop the others.
 func (m *Manager) Prune(ctx context.Context, keepDays int) ([]Pruned, error) {
 	if keepDays < KeepDaysMinimum || keepDays > keepDaysMaximum {
 		return nil, ErrKeepDays
@@ -56,6 +56,11 @@ func (m *Manager) Prune(ctx context.Context, keepDays int) ([]Pruned, error) {
 		}
 		results = append(results, result)
 	}
+	own := Pruned{Project: adminPruneLabel}
+	if own.Removed, err = m.pruneAdministration(ctx, keepDays); err != nil {
+		own.Problem = "failed"
+	}
+	results = append(results, own)
 	for _, r := range results {
 		if r.Problem != "" {
 			return results, errPruneFailed

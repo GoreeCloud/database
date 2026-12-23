@@ -2,6 +2,13 @@
 
 ## Unreleased
 
+### 2026-12-23: administration API, switched off
+
+- Added `serve-admin`: named people can list projects, create one, turn off a login and remove an empty project. See [Administration API](ADMIN-API.md).
+- Added catalog migration 0003. Run `init` once after the update; records are kept.
+- Fixed: a refused `rollback` left a project unmanaged if anything in it differed from the plan. It now gets back the state it had. No data was at risk.
+- `prune` also removes old entries from the record of administration.
+
 ### 2026-12-23: administration API design
 
 - Added the [design](ADMIN-API.md) and its safety rules. Nothing in it is built.

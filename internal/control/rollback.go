@@ -171,16 +171,13 @@ func (j job) restore(ctx context.Context, id string) error {
 	if err := j.retire(ctx); err != nil {
 		return err
 	}
-	drift, err := j.drift(ctx)
-	if err != nil {
-		return err
-	}
-	state := "ready"
-	if len(drift) > 0 {
-		state = "reserved" // A new provision operation can finish it.
-	}
 	return pgx.BeginFunc(ctx, j.conn, func(tx pgx.Tx) error {
-		if _, err := tx.Exec(ctx, `UPDATE control.projects SET state = $2, updated_at = now() WHERE slug = $1`, j.plan.Project, state); err != nil {
+		// It gets back the state it had. A difference from the plan is no reason to
+		// stop managing a project; verify reports it. A project that was never
+		// finished stays reserved, and a new provision operation can finish it.
+		if _, err := tx.Exec(ctx, `UPDATE control.projects p SET updated_at = now(), state = CASE WHEN EXISTS (
+			SELECT FROM control.operations o WHERE o.project = p.slug AND o.kind = 'provision' AND o.state = 'succeeded' AND o.created_at >= p.created_at)
+			THEN 'ready' ELSE 'reserved' END WHERE slug = $1`, j.plan.Project); err != nil {
 			return err
 		}
 		_, err := tx.Exec(ctx, `UPDATE control.operations SET state = 'superseded', updated_at = now(), finished_at = now() WHERE id = $1::uuid`, id)

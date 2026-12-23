@@ -11,17 +11,19 @@ import (
 	"path/filepath"
 	"testing"
 	"time"
+
+	"github.com/GoreeCloud/database/internal/identitytest"
 )
 
 // TestLoadWithIdentity measures what asking the real Identity engine about every
 // request costs. It stays below Identity's limit for each person.
 func TestLoadWithIdentity(t *testing.T) {
 	keyFile := filepath.Join(t.TempDir(), "identity.key")
-	_, public := serviceKey(t, keyFile)
-	e, authority := newRealEngine(t, public)
+	_, public := identitytest.ServiceKey(t, keyFile)
+	e, authority := identitytest.NewEngine(t, map[string][]byte{Audience: public})
 	var socket string
 	f := start(t, "api_load", func(c *Config) {
-		c.Issuer, c.CAFile, c.KeyFile = e.base+"/realms/personal", authority, keyFile
+		c.Issuer, c.CAFile, c.KeyFile = e.Base+"/realms/personal", authority, keyFile
 		socket = c.Socket
 	})
 	c := &loadClient{http: &http.Client{Timeout: 30 * time.Second, Transport: &http.Transport{
@@ -29,7 +31,7 @@ func TestLoadWithIdentity(t *testing.T) {
 			return (&net.Dialer{}).DialContext(ctx, "unix", socket)
 		}}}}
 	for _, name := range []string{"alex", "blair"} {
-		c.tokens = append(c.tokens, e.signIn(name, "openid "+ReadScope+" "+WriteScope).Access)
+		c.tokens = append(c.tokens, e.SignIn("notes-app", name, "openid "+ReadScope+" "+WriteScope).Access)
 	}
 	for person := range c.tokens {
 		f.want(201, "POST", "/v1/api_load/note", c.tokens[person], fmt.Sprintf(`{"id":%d,"title":"synthetic"}`, person+1))
