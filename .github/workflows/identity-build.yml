@@ -36,4 +36,5 @@ jobs:
         run: |
           set -o pipefail
           scripts/identity-test.sh -v | tee identity.log
+          grep -F 'GoreeCloud Identity - Version' identity.log
           test "$(grep -cE '^--- PASS: TestWith(TheIdentityEngine|IdentitysAccountRules) ' identity.log)" = 4

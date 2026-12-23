@@ -42,5 +42,8 @@ done
 git init -q "$work/identity"
 git -C "$work/identity" fetch -q --depth 1 https://github.com/GoreeCloud/identity "$IDENTITY_COMMIT"
 git -C "$work/identity" checkout -q --detach FETCH_HEAD
+printf 'Testing with image %s, revision %s, %s\n' "$IMAGE" \
+  "$(docker inspect -f '{{index .Config.Labels "org.opencontainers.image.revision"}}' "$name")" \
+  "$(docker exec "$name" sh -c 'cat /opt/identity/version.txt 2>/dev/null || cat /opt/keycloak/version.txt')"
 export GC_DATABASE_TEST_IDENTITY="$work" GC_DATABASE_TEST_IDENTITY_SOURCE="$work/identity"
 "$root/scripts/engine-test.sh" -tags identity -run '^TestWithTheIdentityEngine$|^TestWithIdentitysAccountRules$' "$@"

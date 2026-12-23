@@ -32,6 +32,8 @@ chmod 755 "$work/image/identity/bin/kc.sh"
 cat > "$work/image/Dockerfile" <<'EOF'
 FROM eclipse-temurin:21-jre@sha256:29a28010cbba870b62ada5c495c258393aef8476c9ba886059de4901024bbd6b
 COPY identity/ /opt/identity/
+# Without this, development mode listens only inside the container.
+ENV KC_RUN_IN_CONTAINER=true
 RUN mkdir -p /opt/identity/data && chmod -R a+rX,g=u /opt/identity
 ENTRYPOINT ["/opt/identity/bin/kc.sh"]
 EOF
