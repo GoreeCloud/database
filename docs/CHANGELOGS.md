@@ -2,11 +2,11 @@
 
 ## Unreleased
 
-### 2026-12-25: ready to register at Identity
+### 2026-12-25: the data API runs beside Identity
 
 - Added `scripts/check-data-api.py`. It uses a running data API the way a program does, with made-up data, and reports the first thing that is wrong.
 - The whole-path test now registers the API and that test program with Identity's own installer, and runs the check.
-- Corrected the guides: GoreeCloud Identity is running. The data API is still not registered there.
+- The data API runs on one server, registered at the running GoreeCloud Identity, with synthetic data and one test program. Its weekly login renewal is on.
 
 ### 2026-12-23: the data API as a container
 

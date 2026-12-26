@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. GoreeCloud Identity runs since December 23, 2026, but the API is not registered there yet.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. Since December 25, 2026 it runs beside the running GoreeCloud Identity on one server, with synthetic data and one test program.
 
 ## Share a table
 
@@ -75,7 +75,7 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 ## Run it as a container
 
-This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service that has this network, from GoreeCloud/identity#41 or later.
+This is the way to run the API beside GoreeCloud Identity on one server. It runs this way on one server since December 25, 2026, with synthetic data. It needs a running Identity service that has this network, from GoreeCloud/identity#41 or later.
 
 The container has no port. Its only network is Identity's private network for services, `goreecloud-identity-services`, which has no internet access. Programs reach the API through the same private socket as before.
 
@@ -105,7 +105,7 @@ This gives the login a new password and puts it in the same file. The server rea
 
 - **It never turns a login on.** If someone revoked the login, or turned it off through the administration API, the renewal is refused. Use `issue` to turn it on again.
 - **After an interruption,** run it again. Until then, the server cannot open new connections.
-- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. Nothing has turned the timer on yet.
+- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. It is on where the API runs.
 
 ## Requests
 
