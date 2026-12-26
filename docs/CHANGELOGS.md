@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-26: encrypted storage, tested
+
+- Added [a comparison](STORAGE.md) of three ways to encrypt the engine's storage, with a test that runs on disposable machines. No engine uses one yet.
+- The engine's log no longer holds stored values. `preflight` refuses an engine that logs them, so an existing engine needs `scripts/start-development-engine.sh` once before the new tool accepts it.
+- The engine does not start if one of its folders is missing. Before, Docker would have made an empty one.
+
 ### 2026-12-26: many changes at once
 
 - `POST` with a JSON list adds, changes and removes up to 200 rows in one request. Every change has its own result, base and entry in the record of changes. Limits count rows, so that one person's upload does not slow down others.

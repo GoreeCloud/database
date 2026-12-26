@@ -85,6 +85,7 @@ type Report struct {
 	BypassRLS          bool     `json:"bypass_rls"`
 	Replication        bool     `json:"replication"`
 	PasswordEncryption string   `json:"password_encryption"`
+	LogsValues         bool     `json:"logs_values"`
 	OpenDatabases      []string `json:"open_databases"`
 	Problems           []string `json:"problems"`
 }
@@ -96,12 +97,19 @@ func Preflight(ctx context.Context, conn *pgx.Conn) (Report, error) {
 		SELECT current_setting('server_version_num')::int, rolname::text, rolsuper,
 		       rolcreaterole, rolcreatedb, rolbypassrls, rolreplication,
 		       current_setting('password_encryption'),
+		       current_setting('log_min_messages') NOT IN ('log', 'fatal', 'panic')
+		           OR current_setting('log_min_error_statement') <> 'panic'
+		           OR current_setting('log_error_verbosity') <> 'terse'
+		           OR current_setting('log_statement') NOT IN ('none', 'ddl')
+		           OR current_setting('log_min_duration_statement') <> '-1'
+		           OR current_setting('log_min_duration_sample') <> '-1'
+		           OR current_setting('log_transaction_sample_rate')::float8 <> 0,
 		       ARRAY(SELECT datname::text FROM pg_database WHERE datallowconn AND EXISTS (
 		           SELECT FROM aclexplode(coalesce(datacl, acldefault('d', datdba)))
 		            WHERE grantee = 0 AND privilege_type = 'CONNECT') ORDER BY datname)
 		  FROM pg_roles WHERE rolname = session_user`).Scan(
 		&r.ServerVersion, &r.User, &r.Superuser, &r.CreateRole, &r.CreateDatabase,
-		&r.BypassRLS, &r.Replication, &r.PasswordEncryption, &r.OpenDatabases)
+		&r.BypassRLS, &r.Replication, &r.PasswordEncryption, &r.LogsValues, &r.OpenDatabases)
 	if err != nil {
 		return Report{}, fmt.Errorf("engine preflight: %w", err)
 	}
@@ -124,6 +132,7 @@ func (r Report) problems() []string {
 	add(!r.CreateRole, "service role needs CREATEROLE")
 	add(!r.CreateDatabase, "service role needs CREATEDB")
 	add(r.PasswordEncryption != "scram-sha-256", "password_encryption must be scram-sha-256")
+	add(r.LogsValues, "the engine writes stored values to its log; deploy/bootstrap.sql has the settings")
 	// PostgreSQL opens postgres and template1 to every login role by default.
 	add(len(r.OpenDatabases) > 0, "a database accepts connections from every role (PUBLIC)")
 	return found

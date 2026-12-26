@@ -14,3 +14,9 @@ CREATE ROLE gc_provisioner LOGIN NOSUPERUSER CREATEDB CREATEROLE NOREPLICATION N
 REVOKE ALL ON DATABASE postgres, template1 FROM PUBLIC;
 GRANT CONNECT ON DATABASE postgres TO gc_provisioner;
 COMMIT;
+-- By default an error copies stored values into the log, and the log is not part
+-- of the engine's storage. The program that caused the error still receives it.
+ALTER SYSTEM SET log_min_messages = 'log';
+ALTER SYSTEM SET log_min_error_statement = 'panic';
+ALTER SYSTEM SET log_error_verbosity = 'terse';
+SELECT pg_reload_conf() \g /dev/null

@@ -61,6 +61,21 @@ else
 # One package at a time: some tests weaken the shared engine on purpose.
 go test -p 1 -count=1 -timeout 5m "$@" ./internal/control/ ./internal/api/ ./internal/admin/ ./cmd/gc-database/ || status=$?
 fi
+# Errors carry stored values. The program sees them; the log must not. DDL logging
+# keeps the whole text of a DDL command, so these tests put no value in one.
+marker="SYNTHETIC-VALUE-$(basename "$work")"
+fails() { # NAME SQL [SQL TO RUN FIRST]
+  local out
+  out="$(docker exec "$name" sh -c 'PGPASSWORD="$(cat /run/secrets/superuser)" exec psql -XqAt -v ON_ERROR_STOP=1 -h /var/run/postgresql -U postgres -c "$1" -c "$2"' sh "${3:-SELECT 1}" "$2" 2>&1)" &&
+    { echo "this should have failed: $1" >&2; status=1; }
+  case "$out" in *"$marker"*) ;; *) echo "the program did not see its error: $1" >&2; status=1 ;; esac
+}
+fails 'a wrong type' "SELECT '$marker'::uuid"
+fails 'a duplicate' "INSERT INTO t VALUES ('$marker'), ('$marker')" 'CREATE TEMP TABLE t (v text UNIQUE)'
+fails 'a refused row' "INSERT INTO t VALUES ('$marker', 0)" 'CREATE TEMP TABLE t (v text, n int CHECK (n > 0))'
+fails 'an own message' "DO \$\$ BEGIN RAISE EXCEPTION '$marker'; END \$\$"
+fails 'a warning' "DO \$\$ BEGIN RAISE WARNING '$marker'; PERFORM 1/0; END \$\$"
+
 # No plaintext password may reach the engine log, even with DDL logging on.
 docker logs "$name" > "$work/engine.log" 2>&1
 for role in superuser provisioner; do
@@ -71,6 +86,7 @@ done
 if grep "PASSWORD '" "$work/engine.log" | grep -v "PASSWORD 'SCRAM-SHA-256" > "$work/plain.log"; then
   echo 'a plaintext password reached the engine log' >&2; status=1
 fi
+if grep -qF "$marker" "$work/engine.log"; then echo 'a stored value reached the engine log' >&2; status=1; fi
 grep -q "PASSWORD 'SCRAM-SHA-256" "$work/engine.log" || { echo 'DDL logging was not active' >&2; status=1; }
 if [ "$status" -ne 0 ]; then tail -n 60 "$work/engine.log" >&2; fi
 exit "$status"

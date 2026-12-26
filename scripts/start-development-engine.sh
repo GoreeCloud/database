@@ -43,6 +43,9 @@ has() { [ "$(sql -c "SELECT count(*) FROM pg_roles WHERE rolname = '$1'")" = 1 ]
 # The container reads each password from its own mount, so none appears on this host's command lines.
 script() { docker exec -i "$engine" sh -c 'PGPASSWORD="$(cat /run/secrets/superuser)" exec psql -Xq -h /var/run/postgresql -U postgres -v "$1=$(cat "/run/secrets/$2")" -f -' sh "$1" "$2" < "$3"; }
 has gc_provisioner || script provisioner_password provisioner "$root/deploy/bootstrap.sql"
+# An engine from before these settings gets them too.
+grep '^ALTER SYSTEM SET log_' "$root/deploy/bootstrap.sql" | sql -f -
+[ "$(sql -c 'SELECT pg_reload_conf()')" = t ]
 has gc_backup || script backup_password backup "$root/deploy/engine/backup-role.sql"
 
 definition="$GC_ENGINE_HOME/engine.json"

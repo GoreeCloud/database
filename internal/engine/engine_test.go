@@ -84,6 +84,7 @@ func TestPreflightProblems(t *testing.T) {
 		"no createrole":    func(r *Report) { r.CreateRole = false },
 		"no createdb":      func(r *Report) { r.CreateDatabase = false },
 		"md5":              func(r *Report) { r.PasswordEncryption = "md5" },
+		"values in log":    func(r *Report) { r.LogsValues = true },
 		"open database":    func(r *Report) { r.OpenDatabases = []string{"postgres"} },
 	} {
 		r := good
