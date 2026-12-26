@@ -18,11 +18,13 @@ services:
     pids_limit: 256
     stop_grace_period: 60s
     tmpfs: ["/tmp:rw,nosuid,nodev,size=64m"]
+    # A missing folder stops the start. Docker would otherwise make an empty one,
+    # and PostgreSQL would begin a new, empty engine in it.
     volumes:
-      - ${GC_ENGINE_HOME:?}/data:/var/lib/postgresql
-      - ${GC_ENGINE_HOME:?}/socket:/var/run/postgresql
-      - ${GC_ENGINE_HOME:?}/repository:/backup
-      - ${GC_ENGINE_SECRETS:?}:/run/secrets:ro
+      - {type: bind, source: "${GC_ENGINE_HOME:?}/data", target: /var/lib/postgresql, bind: {create_host_path: false}}
+      - {type: bind, source: "${GC_ENGINE_HOME:?}/socket", target: /var/run/postgresql, bind: {create_host_path: false}}
+      - {type: bind, source: "${GC_ENGINE_HOME:?}/repository", target: /backup, bind: {create_host_path: false}}
+      - {type: bind, source: "${GC_ENGINE_SECRETS:?}", target: /run/secrets, read_only: true, bind: {create_host_path: false}}
     environment:
       POSTGRES_PASSWORD_FILE: /run/secrets/superuser
       POSTGRES_INITDB_ARGS: --auth-local=scram-sha-256 --auth-host=scram-sha-256

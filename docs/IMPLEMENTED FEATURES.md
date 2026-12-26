@@ -32,6 +32,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | A login is renewed while the data API runs | Engine tests end every connection after each of three renewals; an interrupted renewal is repaired, and a login that was turned off stays off |
 | Only declared tables | Engine tests try 21 names, including system tables, views and tables without row-level security |
 | Record of each change | Engine tests check caller, action and key, and that the API cannot read or alter the record |
+| No stored values in the engine's log | Engine tests cause five kinds of error with a marker, and search the log for it |
 | Encrypted backup and WAL archiving | The drill checks that every repository file is encrypted, and that damage is found |
 | Restore to a chosen time | The drill brings back a dropped table on a separate engine, without later changes |
 | Exact restore | The drill compares a full dump of both engines, including roles and grants |
@@ -43,7 +44,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 
 ## Limits
 
-- The drill kills the engine process. A power failure, which can also lose data that a disk had not saved, is not tested.
+- The drill kills the engine process. The [storage test](STORAGE.md#limits-of-the-test) simulates power cuts, but not a disk that loses its own cache.
 - The backup schedule has only just started on one development engine. `status` reports problems; nothing sends a message yet.
 - The data API has further [limits](DATA-API.md#limits).
 - Recovery and the data API have been [measured](DATA-API.md#speed) on one server. Direct queries have not.

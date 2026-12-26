@@ -57,7 +57,7 @@ make_disk() { # KIND
       sudo fscrypt setup --quiet --all-users "$(at "$1")" >/dev/null
       mkdir "$(folder "$1")"
       # No administrator from here on.
-      fscrypt encrypt "$(folder "$1")" --quiet --source=raw_key --name=engine --key="$work/key" ;;
+      fscrypt encrypt "$(folder "$1")" --quiet --source=custom_passphrase --name=engine < "$work/key.hex" ;;
     gocryptfs)
       mkdir "$(at "$1")/cipher"
       gocryptfs -init -q -passfile "$work/key.hex" "$(at "$1")/cipher"
@@ -78,7 +78,8 @@ attach() { # NAME: the disk is there, and nothing private is open. LUKS needs it
 
 open_folder() { # NAME KEY
   case "$1" in
-    *fscrypt) fscrypt unlock "$(folder "$1")" --quiet --key="$2" ;;
+    # From a pipe, so the key never needs a file. A raw key would need one.
+    *fscrypt) fscrypt unlock "$(folder "$1")" --quiet < "$2.hex" ;;
     *gocryptfs)
       mkdir -p "$(folder "$1")"
       gocryptfs -q -allow_other -passfile "$2.hex" "$(at "$1")/cipher" "$(folder "$1")" ;;
@@ -177,7 +178,7 @@ for kind in $kinds; do
       attach luks "$work/wrong-key" 2>/dev/null && failed "luks: opened with a wrong key"
     else
       attach "$kind"
-      open_folder "$kind" "$work/wrong-key" 2>/dev/null </dev/null && failed "$kind: opened with a wrong key"
+      open_folder "$kind" "$work/wrong-key" 2>/dev/null && failed "$kind: opened with a wrong key"
     fi
     if engine "$kind" 2>/dev/null && ready "$kind" 2>/dev/null; then failed "$kind: an engine started without its data"; fi
     docker rm -f "engine-$kind" >/dev/null 2>&1 || true
@@ -200,11 +201,11 @@ if command -v clevis >/dev/null; then
   sudo systemctl start tangd.socket
   port="$(systemctl show tangd.socket -p Listen --value | sed -n 's/.*:\([0-9]*\) .*/\1/p')"
   address="http://127.0.0.1:${port:-80}"
-  clevis encrypt tang "{\"url\":\"$address\"}" -y < "$work/key" > "$work/key.jwe"
+  clevis encrypt tang "{\"url\":\"$address\"}" -y < "$work/key.hex" > "$work/key.jwe"
   grep -a -q "$(head -c 12 "$work/key.hex")" "$work/key.jwe" && failed 'the sealed file holds the key'
-  clevis decrypt < "$work/key.jwe" | cmp - "$work/key" || failed 'the key does not come back'
+  clevis decrypt < "$work/key.jwe" | cmp - "$work/key.hex" || failed 'the key does not come back'
   attach fscrypt
-  clevis decrypt < "$work/key.jwe" | fscrypt unlock "$(folder fscrypt)" --quiet --key=/dev/stdin || failed 'the sealed key does not open the folder'
+  clevis decrypt < "$work/key.jwe" | fscrypt unlock "$(folder fscrypt)" --quiet || failed 'the sealed key does not open the folder'
   [ -d "$(folder fscrypt)/data/18" ] || failed 'the folder is not readable'
   detach fscrypt
   passed 'the sealed key opens the folder while the other machine answers, without an administrator'
@@ -216,7 +217,7 @@ if command -v clevis >/dev/null; then
   if clevis decrypt < "$work/key.jwe" >/dev/null 2>&1; then failed 'opened although the other machine forgot this server'; fi
   passed 'once the other machine deletes its key, a stolen disk stays closed for good'
   attach fscrypt
-  fscrypt unlock "$(folder fscrypt)" --quiet --key="$work/key" || failed 'the paper copy of the key does not work'
+  open_folder fscrypt "$work/key" || failed 'the paper copy of the key does not work'
   detach fscrypt
   passed 'the copy of the key on paper still opens it'
 fi
