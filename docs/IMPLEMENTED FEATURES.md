@@ -26,6 +26,7 @@ Development state. Nothing here is released or deployed. Tested on Linux x86-64 
 | One-year record of changes | Engine tests check both sides of the limit, more than one batch, a failing project, and that project code cannot run as the service |
 | Measured speed | `scripts/load-test.sh` on 100,000 rows. Hosted CI runs a short version to check the answers, not the times |
 | Administration API, switched off | Engine tests cover who may use it, plans, new sign-ins, limits, a stolen token and nine interruptions; see [the list](ADMIN-API.md#checked-so-far) |
+| Pattern for items on several devices | Simulated devices edit offline, lose answers, conflict, delete, and meet a restored backup; no word is lost. No application uses it yet |
 | Data API as a container beside Identity; running on one server with synthetic data | A test with a real, disposable installation of Identity: registered with Identity's own installer, own rows only, 2,000 requests at 100 a second, a crash, Identity out of reach, and a program turned off |
 | A login is renewed while the data API runs | Engine tests end every connection after each of three renewals; an interrupted renewal is repaired, and a login that was turned off stays off |
 | Only declared tables | Engine tests try 21 names, including system tables, views and tables without row-level security |

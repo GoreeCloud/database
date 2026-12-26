@@ -239,12 +239,18 @@ func (c call) list(ctx context.Context, tx pgx.Tx, t table) (int, []byte, error)
 		}
 	}
 	direction, beyond := "ASC", ">"
+	order := t.key.sql()
 	switch query["order"] {
 	case "", "asc":
 	case "desc":
 		direction, beyond = "DESC", "<"
 	default:
-		return 0, nil, badQuery("order")
+		if order, direction, err = t.ordered(ctx, tx, query["order"]); err != nil {
+			return 0, nil, err
+		}
+		if _, ok := query["after"]; ok { // It compares keys, so it would skip rows here.
+			return 0, nil, badQuery("after")
+		}
 	}
 	var where []string
 	var values []any
@@ -280,10 +286,35 @@ func (c call) list(ctx context.Context, tx pgx.Tx, t table) (int, []byte, error)
 	if len(where) > 0 {
 		sql += " WHERE " + strings.Join(where, " AND ")
 	}
-	sql += fmt.Sprintf(" ORDER BY %s %s LIMIT %d", t.key.sql(), direction, limit)
+	sql += fmt.Sprintf(" ORDER BY %s %s LIMIT %d", order, direction, limit)
 	var rows string
 	err = tx.QueryRow(ctx, `SELECT '{"rows":' || coalesce(json_agg(r)::text, '[]') || '}' FROM (`+sql+") r", values...).Scan(&rows)
 	return bounded(http.StatusOK, rows, err)
+}
+
+// ordered reads COLUMN or COLUMN.desc. The column must be the last one of a
+// unique index, such as (owner, position). A caller who sees one owner's rows can
+// then continue after the last value without losing a row that has the same one,
+// and PostgreSQL never has to sort the whole table.
+func (t table) ordered(ctx context.Context, tx pgx.Tx, order string) (string, string, error) {
+	name, descending := strings.CutSuffix(order, ".desc")
+	c, ok := t.find(name)
+	if !ok || !c.readable || c.key { // The key has asc and desc, which also work with after.
+		return "", "", badQuery("order")
+	}
+	var fits bool
+	if err := tx.QueryRow(ctx, `SELECT EXISTS (SELECT FROM pg_index i JOIN pg_attribute a ON a.attrelid = i.indrelid
+		WHERE i.indrelid = $1::regclass AND i.indisunique AND i.indisvalid AND i.indimmediate AND i.indpred IS NULL
+			AND a.attname = $2 AND a.attnotnull AND i.indkey[i.indnkeyatts - 1] = a.attnum)`, t.sql(), name).Scan(&fits); err != nil {
+		return "", "", err
+	}
+	if !fits {
+		return "", "", badQuery("order_without_index")
+	}
+	if descending {
+		return c.sql(), "DESC", nil
+	}
+	return c.sql(), "ASC", nil
 }
 
 func bounded(status int, row string, err error) (int, []byte, error) {

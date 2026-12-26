@@ -5,7 +5,7 @@ Nothing on this page is built. Order and gates are in the [roadmap](ROADMAP.md).
 | Feature | Depends on | Accepted when |
 | --- | --- | --- |
 | Backup messages | A GoreeCloud notification service | A missed or failed backup sends a message without a login |
-| Data API for real applications | A real application in Identity's reviewed list, a gateway | The API tests pass against the running Identity service |
+| Data API for real applications, GoreeCloud Memos first | The Memos service, its line in Identity's reviewed list, a gateway | The API tests pass against the running Identity service |
 | Remote administration in use | Registration at the running Identity service, a gateway, its own system account, founder approval of the version | The [list before switching on](ADMIN-API.md#before-it-is-switched-on) is complete |
 | Database Studio | GoreeCloud UI contract | Keyboard and screen-reader workflows pass on the real interface |
 | Portable export and import | Control plane | A round trip returns identical data |
