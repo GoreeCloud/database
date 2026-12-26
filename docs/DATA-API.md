@@ -113,7 +113,7 @@ Send `Authorization: Bearer TOKEN` with an Identity access token for the audienc
 
 | Request | Result |
 | --- | --- |
-| `GET /v1/PROJECT/TABLE` | `{"rows": [...]}`, in key order |
+| `GET /v1/PROJECT/TABLE` | `{"rows": [...]}`, in key order unless `order` says otherwise |
 | `GET /v1/PROJECT/TABLE/KEY` | One row |
 | `POST /v1/PROJECT/TABLE` | Adds the JSON object in the body; returns the row |
 | `PATCH /v1/PROJECT/TABLE/KEY` | Changes the named fields; returns the row. Needs `If-Match` |
@@ -126,6 +126,7 @@ A list accepts these parameters:
 | `select=id,title` | Only these columns |
 | `filter=title.eq.Milk` | Compare with `eq`, `ne`, `lt`, `lte`, `gt`, `gte`, or `is.null` and `is.notnull`. Repeat for up to 10; all must match |
 | `order=desc` | Reverse key order |
+| `order=position` | The order of another column, or `order=position.desc`. The column must be the last one of a unique index and never empty, so that no row is lost between pages. Continue with a `filter`, such as `position.gt.41`, not with `after` |
 | `limit=100` | 1 to 200; 50 if absent |
 | `after=KEY` | Continue after the last key of the previous page |
 
@@ -143,6 +144,8 @@ PATCH /v1/family_notes/note/0198...  If-Match: "9f2c..."
 - `If-Match: *` changes the row whatever its version. Use it only when losing another change does not matter.
 
 A list, or an answer with `select`, has no version. Read the single row before you edit it. The version covers the columns that the API may read, so a change in a hidden column does not count.
+
+To keep items the same on several devices, use the tested pattern in [SYNC](SYNC.md).
 
 ### Retry safely
 

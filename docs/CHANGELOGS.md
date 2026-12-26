@@ -2,6 +2,11 @@
 
 ## Unreleased
 
+### 2026-12-26: items on several devices
+
+- Added [a tested pattern](SYNC.md) and an example migration for applications that keep a person's items the same on several devices, also offline. The tests simulate devices with broken connections, conflicts, deletions and a restored backup.
+- The data API can list rows in the order of another column, if a unique index makes that safe.
+
 ### 2026-12-25: the data API runs beside Identity
 
 - Added `scripts/check-data-api.py`. It uses a running data API the way a program does, with made-up data, and reports the first thing that is wrong.
