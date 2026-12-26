@@ -7,8 +7,11 @@ Made-up data only. Every name differs from a real installation's, so this can ru
 beside one. scripts/whole-path-test.sh starts it.
 """
 from concurrent.futures import ThreadPoolExecutor
+import contextlib
 import http.client
 import importlib
+import importlib.util
+import io
 import json
 import os
 from pathlib import Path
@@ -27,9 +30,9 @@ SOURCE, ARCHIVE = (Path(os.environ[n]).resolve() for n in ("GC_IDENTITY_SOURCE",
 NAMES = {"goreecloud-identity": "gcdb-path", "goreecloud/identity": "goreecloud/gcdb-path", "identity-rehearsal": "gcdb-path-test", "10.213.": "10.215."}
 PROJECT, API = "family_path", "gcdb-path-api"
 SCHEMA = """CREATE TABLE app.note (
-  id bigint PRIMARY KEY, title text NOT NULL,
+  id uuid PRIMARY KEY DEFAULT uuidv7(), title text NOT NULL,
   owner text NOT NULL DEFAULT current_setting('gc.caller', true));
-CREATE INDEX note_owner ON app.note (owner);
+CREATE INDEX note_owner ON app.note (owner, id);
 ALTER TABLE app.note ENABLE ROW LEVEL SECURITY;
 CREATE POLICY own ON app.note TO gc_{0}_api USING (owner = current_setting('gc.caller', true)) WITH CHECK (owner = current_setting('gc.caller', true));
 GRANT SELECT, INSERT (id, title), UPDATE (title), DELETE ON app.note TO gc_{0}_api;
@@ -67,6 +70,13 @@ def renamed_identity(work):
     return rehearse
 
 
+def web_line(web, host):
+    """The test's web server, under Identity's own name."""
+    line = http.client.HTTPConnection(host)
+    line.sock = web.connect(web.services, host)
+    return line
+
+
 class Socket(http.client.HTTPConnection):
     def __init__(self, path):
         super().__init__("database", timeout=30)
@@ -76,6 +86,14 @@ class Socket(http.client.HTTPConnection):
         self.sock = socket.socket(socket.AF_UNIX)
         self.sock.settimeout(self.timeout)
         self.sock.connect(self.path)
+
+
+def check_script():
+    """scripts/check-data-api.py, which a person runs beside a real installation."""
+    spec = importlib.util.spec_from_file_location("check_data_api", ROOT / "scripts/check-data-api.py")
+    script = importlib.util.module_from_spec(spec)
+    spec.loader.exec_module(script)
+    return script
 
 
 def main():
@@ -133,20 +151,31 @@ def main():
         folder = work / "web"
         folder.mkdir()
         web = r.WebServer(folder)
-        from service_access import build_api, build_scope, build_service_client
+        from service_access import build_service_client
         scopes, workers = ["database.rows.read", "database.rows.write"], [f"path-worker-{n}" for n in range(8)]
-        public = {c: json.loads(run(work / "client-key", "new", "--out", work / (c + ".key"))) for c in ["database-api", *workers]}
+        public = {c: json.loads(run(work / "client-key", "new", "--out", work / (c + ".key"))) for c in ["database-api", "database-check", *workers]}
+
+        # The API and one test program, registered the way that Identity's guide says.
+        (work / "public").mkdir()
+        for client in ("database-api", "database-check"):
+            (work / "public" / (client + ".json")).write_text(json.dumps(public[client]))
+        r.tool("connect", "database", "--keys", work / "public", "--yes")
+        assert "GoreeCloud Database for programs" in r.tool("check")
+        passed("Identity's own installer registers the API and one test program, and its check accepts them")
+        (home / "check").mkdir(mode=0o700)
+        shutil.copyfile(work / "database-check.key", home / "check/database-check.key")
+        (home / "check/database-check.key").chmod(0o600)
+
+        # Eight more programs, only for this test.
         with identity.full_access() as admin:
             space = "/" + identity.SPACE
-            for scope in scopes:
-                admin(space + "/client-scopes", payload=build_scope(scope), expected=(201,))
-            for record in (build_api("database", (), public["database-api"]), *(build_service_client(w, scopes, public[w]) for w in workers)):
+            for record in (build_service_client(w, scopes, public[w]) for w in workers):
                 admin(space + "/clients", payload={**record, "enabled": True}, expected=(201,))
             shutil.copyfile(work / "database-api.key", home / "config/identity.key")
             (home / "config/authority.pem").write_text(run("docker", "exec", r.WEB, "cat", "/data/caddy/pki/authorities/local/root.crt") + "\n")
             (home / "config/api.json").write_text(json.dumps({
                 "environment": "synthetic-development", "socket": "/run/api/api.sock", "issuer": f"https://{r.HOST}{r.AT}", "key_file": "/config/identity.key",
-                "ca_file": "/config/authority.pem", "projects": {PROJECT: {"credential_file": "/config/login.json", "clients": {w: "service" for w in workers}}}}))
+                "ca_file": "/config/authority.pem", "projects": {PROJECT: {"credential_file": "/config/login.json", "clients": {w: "service" for w in ["database-check", *workers]}}}}))
             for path in (home / "config").iterdir():
                 path.chmod(0o600)
 
@@ -154,11 +183,24 @@ def main():
             tokens = {w: token_from(w, " ".join(scopes)) for w in workers}
             rows, first, second = f"/v1/{PROJECT}/note", workers[0], workers[1]
             assert ask("GET", rows)[0] == 401
-            assert ask("POST", rows, tokens[first], {"id": 1, "title": "made up"})[0] == 201
+            assert ask("POST", rows, tokens[first], {"title": "made up"})[0] == 201
             status, body = ask("GET", rows, tokens[first])
             assert status == 200 and [x["title"] for x in json.loads(body)["rows"]] == ["made up"], (status, body)
             assert json.loads(ask("GET", rows, tokens[second])[1])["rows"] == []
             passed("a service signs in, and reads and writes only its own rows, through Identity's own installation")
+
+            said = io.StringIO()
+            with contextlib.redirect_stdout(said):
+                check_script().check(home, work / "client-key", PROJECT, "note", lambda host: web_line(web, host))
+            assert said.getvalue().endswith("OK. The data API answers, and refuses what it must.\n"), said.getvalue()
+            with contextlib.redirect_stdout(io.StringIO()):
+                try:
+                    check_script().check(home, work / "client-key", "nobody", "note", lambda host: web_line(web, host))
+                except SystemExit as stop:
+                    assert "PROBLEM" in str(stop) and "404" in str(stop), stop
+                else:
+                    raise AssertionError("the check passed without a project")
+            passed("the check for a real installation passes here, and reports a missing project")
 
             # 100 requests a second for 20 seconds, from eight programs. Each needs one check at Identity.
             began = time.monotonic()

@@ -8,7 +8,7 @@ GoreeCloud Database is a self-hosted PostgreSQL platform for personal and family
 
 ## What works today
 
-`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). A [data API](docs/DATA-API.md) serves declared tables on a private socket, with access decided per person; it is tested with the engine that GoreeCloud Identity is built on, not with the running service. An [administration API](docs/ADMIN-API.md) is built and switched off. The web Studio and the other platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
+`gc-database` creates isolated project databases, applies versioned migrations, checks for drift, issues and revokes passwords, and removes empty projects. See [implemented features](docs/IMPLEMENTED%20FEATURES.md) for the evidence and limits. Encrypted backup and point-in-time recovery work in a [tested procedure](docs/RECOVERY.md). A [data API](docs/DATA-API.md) serves declared tables on a private socket, with access decided per person; it runs with synthetic data, registered at the running GoreeCloud Identity. An [administration API](docs/ADMIN-API.md) is built and switched off. The web Studio and the other platform integrations are [planned](docs/PLANNED%20FEATURES.md), not built.
 
 ## Test it
 

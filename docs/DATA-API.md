@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. It is not connected to a running Identity service yet, and no client is registered.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. Since December 25, 2026 it runs beside the running GoreeCloud Identity on one server, with synthetic data and one test program.
 
 ## Share a table
 
@@ -75,14 +75,17 @@ Leave `owner` out of the `INSERT` and `UPDATE` grants, as above, so a caller can
 
 ## Run it as a container
 
-This is the way to run the API beside GoreeCloud Identity on one server. **It is tested, but not running anywhere.** It needs a running Identity service that has this network, from GoreeCloud/identity#41 or later.
+This is the way to run the API beside GoreeCloud Identity on one server. It runs this way on one server since December 25, 2026, with synthetic data. It needs a running Identity service that has this network, from GoreeCloud/identity#41 or later.
 
 The container has no port. Its only network is Identity's private network for services, `goreecloud-identity-services`, which has no internet access. Programs reach the API through the same private socket as before.
 
 1. Make `~/.local/share/goreecloud/database-api/config`, mode 0700. Put `api.json`, the login file and the Identity key there, each with mode 0600.
 2. In `api.json`, use the paths inside the container: `/run/api/api.sock` for the socket, and `/config/...` for the other files.
 3. Issue the login with an engine file on this server. The container uses the engine's socket directory at the same path.
-4. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+4. Make the test program's key as `~/.local/share/goreecloud/database-api/check/database-check.key`, the folder with mode 0700 and the file with mode 0600. The container cannot see that folder. Name the program in `api.json`: `"clients": {"database-check": "service"}`.
+5. Register both at Identity. Put the public halves in one folder, as `database-api.json` and `database-check.json`, then run `identity.py connect database --keys FOLDER --yes`. Identity restarts, and nobody can sign in for about a minute. See [Identity's guide](https://github.com/GoreeCloud/identity/blob/main/deploy/README.md#an-app-that-only-programs-use).
+6. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+7. Run `scripts/check-data-api.py`. It signs in as the test program, adds one made-up row, changes it, removes it, and tries what must be refused.
 
 - **After a crash** it starts again by itself. It removes the socket that a killed process left behind, but never one that is in use.
 - **Health:** Docker asks the API every 15 seconds without a token and expects a refusal. This shows that the API answers, not that Identity or the engine does.
@@ -102,7 +105,7 @@ This gives the login a new password and puts it in the same file. The server rea
 
 - **It never turns a login on.** If someone revoked the login, or turned it off through the administration API, the renewal is refused. Use `issue` to turn it on again.
 - **After an interruption,** run it again. Until then, the server cannot open new connections.
-- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. Nothing has turned the timer on yet.
+- **On a schedule:** [`deploy/api/systemd`](../deploy/api/systemd) has a weekly timer for one project, for a login that lasts 30 days. Name the login file after the project, such as `config/family_notes.json`. It is on where the API runs.
 
 ## Requests
 
