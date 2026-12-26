@@ -2,7 +2,7 @@
 
 `gc-database serve` lets an application read and change rows over HTTP. GoreeCloud Identity confirms who is calling, and PostgreSQL decides which rows that person may use.
 
-**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. It is not connected to a running Identity service yet, and no client is registered.
+**State: development.** It answers only on a private Unix socket and only with synthetic data. It has been tested with disposable copies of GoreeCloud Identity: its engine, Keycloak 26.8.4, on every change, and Identity's own build on December 23, 2026, with passkeys and the approved account rules. GoreeCloud Identity runs since December 23, 2026, but the API is not registered there yet.
 
 ## Share a table
 
@@ -82,7 +82,10 @@ The container has no port. Its only network is Identity's private network for se
 1. Make `~/.local/share/goreecloud/database-api/config`, mode 0700. Put `api.json`, the login file and the Identity key there, each with mode 0600.
 2. In `api.json`, use the paths inside the container: `/run/api/api.sock` for the socket, and `/config/...` for the other files.
 3. Issue the login with an engine file on this server. The container uses the engine's socket directory at the same path.
-4. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+4. Make the test program's key as `~/.local/share/goreecloud/database-api/check/database-check.key`, the folder with mode 0700 and the file with mode 0600. The container cannot see that folder. Name the program in `api.json`: `"clients": {"database-check": "service"}`.
+5. Register both at Identity. Put the public halves in one folder, as `database-api.json` and `database-check.json`, then run `identity.py connect database --keys FOLDER --yes`. Identity restarts, and nobody can sign in for about a minute. See [Identity's guide](https://github.com/GoreeCloud/identity/blob/main/deploy/README.md#an-app-that-only-programs-use).
+6. Run `scripts/start-data-api.sh` from a checkout. It builds the program and the image, starts the container, and waits until the API answers. Run it again to replace the container with a newer version.
+7. Run `scripts/check-data-api.py`. It signs in as the test program, adds one made-up row, changes it, removes it, and tries what must be refused.
 
 - **After a crash** it starts again by itself. It removes the socket that a killed process left behind, but never one that is in use.
 - **Health:** Docker asks the API every 15 seconds without a token and expects a refusal. This shows that the API answers, not that Identity or the engine does.

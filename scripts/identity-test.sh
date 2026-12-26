@@ -5,7 +5,7 @@
 set -euo pipefail
 umask 077
 # Its test browser and its approved account rules come from this commit.
-IDENTITY_COMMIT=88e5a2aa4df2886c839390e695cdf64861e3e265
+IDENTITY_COMMIT=9a5a6d1fb38db5b2f41b9619e095174a81536eb1
 IMAGE="${GC_DATABASE_IDENTITY_IMAGE:-quay.io/keycloak/keycloak:26.8.4@sha256:2fb894a2f22d48cecaf538fa7c552e6cbd8958dbd4f39f5c2718fbdf37778b17}"
 root="$(cd "$(dirname "$0")/.." && pwd)"
 work="$(mktemp -d "${TMPDIR:-/tmp}/gc-database-identity.XXXXXX")"
