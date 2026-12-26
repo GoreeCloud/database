@@ -72,7 +72,7 @@ def check(home, client_key, project, table, connect=None):
         if stat.S_IMODE(path.stat().st_mode) & 0o077:
             fail(f"others can read {path}")
     issuer = json.loads((home / "config/api.json").read_text(encoding="utf-8"))["issuer"]
-    rows, mine = f"/v1/{project}/{table}", str(uuid.uuid4())
+    rows, mine, listed = f"/v1/{project}/{table}", str(uuid.uuid4()), str(uuid.uuid4())
 
     def ask(method, path, token=None, body=None, version=None):
         line = Private(home / "socket/api.sock")
@@ -106,7 +106,15 @@ def check(home, client_key, project, table, connect=None):
         if json.loads(body)["title"] != "made-up check, changed":
             fail("PROBLEM: the change was not kept")
         expect("a second change that is based on the old version is refused", 412, ask("PATCH", f"{rows}/{mine}", writer, {"title": "too late"}, version))
+        _, _, body = expect("it sends a list of changes", 200, ask("POST", rows, writer, [
+            {"add": {"id": listed, "title": "made-up list"}},
+            {"change": listed, "expect": {"title": "something else"}, "set": {"title": "too late"}},
+            {"remove": listed, "expect": {"title": "made-up list"}}]))
+        if [one["status"] for one in json.loads(body)["results"]] != [201, 412, 204]:
+            fail("PROBLEM: the results of the list are not 201, 412 and 204")
+        print("fine: each change of the list has its own result")
     finally:
+        ask("DELETE", f"{rows}/{listed}", writer, version="*")  # Only there if something went wrong.
         gone = ask("DELETE", f"{rows}/{mine}", writer, version="*")
     expect("it removes its row", 204, gone)
     expect("the row is gone", 404, ask("GET", f"{rows}/{mine}", reader))

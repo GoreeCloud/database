@@ -107,6 +107,8 @@ type call struct {
 	body   []byte
 	// version is the row version a change is based on, or "*" for any.
 	version string
+	// expect holds the values that the row must still have, instead of a version.
+	expect map[string]json.RawMessage
 }
 
 // version names the state of a row as this API shows it. PostgreSQL computes
@@ -376,14 +378,20 @@ func (c call) update(ctx context.Context, tx pgx.Tx, t table) (int, []byte, erro
 		return 0, nil, err
 	}
 	answer, _ := t.answerColumns("")
-	where, values := c.target(t, string(c.body))
+	where, values, err := c.target(t, string(c.body))
+	if err != nil {
+		return 0, nil, err
+	}
 	return c.change(ctx, tx, t, http.StatusOK, "update",
 		fmt.Sprintf("UPDATE %s AS %s SET (%s) = (SELECT %s FROM jsonb_populate_record(NULL::%s, $1::text::jsonb)) WHERE %s RETURNING %s",
 			t.sql(), changing, names, names, t.sql(), where, answer), values...)
 }
 
 func (c call) remove(ctx context.Context, tx pgx.Tx, t table) (int, []byte, error) {
-	where, values := c.target(t)
+	where, values, err := c.target(t)
+	if err != nil {
+		return 0, nil, err
+	}
 	status, _, err := c.change(ctx, tx, t, http.StatusNoContent, "delete",
 		"DELETE FROM "+t.sql()+" AS "+changing+" WHERE "+where+" RETURNING "+t.key.sql(), values...)
 	return status, nil, err
@@ -391,20 +399,39 @@ func (c call) remove(ctx context.Context, tx pgx.Tx, t table) (int, []byte, erro
 
 // target selects the row to change, in the version that the caller named.
 // Values are the parameters that the statement already uses.
-func (c call) target(t table, values ...any) (string, []any) {
+func (c call) target(t table, values ...any) (string, []any, error) {
 	values = append(values, c.key)
 	where := changing + "." + t.key.sql() + " = " + parameter(len(values), t.key)
-	if c.version != "*" {
+	switch {
+	case c.expect != nil:
+		same, all, err := c.expected(t, values)
+		return where + " AND " + same, all, err
+	case c.version != "*":
 		values = append(values, c.version)
 		where += " AND " + t.sameVersion(len(values))
 	}
-	return where, values
+	return where, values, nil
 }
 
 // explain tells a row that has changed from one that is missing. A row that has
 // the expected version was protected by a policy, which looks like missing.
 func (c call) explain(ctx context.Context, tx pgx.Tx, t table) error {
 	c.query = nil
+	if c.expect != nil {
+		where, values, err := c.target(t)
+		if err != nil {
+			return err
+		}
+		var same bool
+		err = tx.QueryRow(ctx, "SELECT coalesce("+where+", false) FROM "+t.sql()+" AS "+changing+" WHERE "+changing+"."+t.key.sql()+" = "+parameter(1, t.key), values...).Scan(&same)
+		if errors.Is(err, pgx.ErrNoRows) || err == nil && same {
+			return missing("row")
+		}
+		if err != nil {
+			return err
+		}
+		return refuse(http.StatusPreconditionFailed, "version_changed", "expect")
+	}
 	if _, row, err := c.get(ctx, tx, t); err != nil {
 		return err
 	} else if version(row) != c.version {
@@ -417,7 +444,7 @@ func (c call) explain(ctx context.Context, tx pgx.Tx, t table) error {
 func (c call) change(ctx context.Context, tx pgx.Tx, t table, status int, action, sql string, values ...any) (int, []byte, error) {
 	var row, key string
 	err := tx.QueryRow(ctx, "WITH r AS ("+sql+") SELECT row_to_json(r)::text, r."+t.key.sql()+"::text FROM r", values...).Scan(&row, &key)
-	if errors.Is(err, pgx.ErrNoRows) && c.version != "" && c.version != "*" {
+	if errors.Is(err, pgx.ErrNoRows) && (c.expect != nil || c.version != "" && c.version != "*") {
 		return 0, nil, c.explain(ctx, tx, t)
 	}
 	status, body, err := bounded(status, row, err)

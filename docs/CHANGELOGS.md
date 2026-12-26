@@ -2,6 +2,12 @@
 
 ## Unreleased
 
+### 2026-12-26: many changes at once
+
+- `POST` with a JSON list adds, changes and removes up to 200 rows in one request. Every change has its own result, base and entry in the record of changes. Limits count rows, so that one person's upload does not slow down others.
+- A change in a list can name values that the row must still have, instead of a version.
+- The [sync pattern](SYNC.md) uses it. A first upload of 50,000 items took about 4 minutes instead of about 42.
+
 ### 2026-12-26: items on several devices
 
 - Added [a tested pattern](SYNC.md) and an example migration for applications that keep a person's items the same on several devices, also offline. The tests simulate devices with broken connections, conflicts, deletions and a restored backup.
