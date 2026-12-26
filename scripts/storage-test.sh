@@ -122,7 +122,8 @@ for kind in $kinds; do
   ready "$kind" || failed "$kind: the engine does not start"
   sql "$kind" -c "CREATE EXTENSION amcheck; CREATE TABLE secret (id int PRIMARY KEY, words text); INSERT INTO secret SELECT n, '$marker ' || n FROM generate_series(1, 5000) n;
     CREATE TABLE written (id bigint GENERATED ALWAYS AS IDENTITY PRIMARY KEY, words text)"
-  bench() { docker exec -i "engine-$kind" pgbench -h /var/run/postgresql -U postgres "$@" 2>/dev/null; }
+  # These two tools need a user with a name.
+  bench() { docker exec -u postgres "engine-$kind" pgbench -h /var/run/postgresql -U postgres "$@" 2>"$work/bench.log" || { cat "$work/bench.log" >&2; return 1; }; }
   bench -i -q -s 30 >/dev/null
   sql "$kind" -c CHECKPOINT
   write="$(bench -c 8 -j 4 -T "$seconds" | rate)"
@@ -137,10 +138,11 @@ for kind in $kinds; do
     (while sql "$kind" -c "INSERT INTO written (words) VALUES ('$marker') RETURNING id" >> "$work/confirmed" 2>/dev/null; do :; done) &
     writer=$!
     bench -c 8 -j 4 -T 8 >/dev/null &
+    load=$!
     sleep $((n + 3))
     last="$(tail -n 1 "$work/confirmed")"
     cp --reflink=always "$(disk "$kind")" "$(disk "cut-$kind")"
-    wait %2 2>/dev/null || true
+    wait "$load" || failed "$kind: the load stopped early"
     kill "$writer" 2>/dev/null || true
     wait "$writer" 2>/dev/null || true
     [ -n "$last" ] || failed "$kind: nothing was written"
@@ -149,7 +151,7 @@ for kind in $kinds; do
     engine "cut-$kind"
     ready "cut-$kind" || failed "$kind: the engine does not come back after a power cut"
     [ "$(sql "cut-$kind" -c "SELECT max(id) >= $last FROM written")" = t ] || failed "$kind: a confirmed change is gone"
-    docker exec "engine-cut-$kind" pg_amcheck -h /var/run/postgresql -U postgres --heapallindexed postgres >/dev/null || failed "$kind: damaged after a power cut"
+    docker exec -u postgres "engine-cut-$kind" pg_amcheck -h /var/run/postgresql -U postgres --heapallindexed postgres >/dev/null || failed "$kind: damaged after a power cut"
     docker rm -f "engine-cut-$kind" >/dev/null
     detach "cut-$kind"
     rm "$(disk "cut-$kind")"
