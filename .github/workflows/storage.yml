@@ -1,0 +1,36 @@
+name: Encrypted storage
+# Needs an administrator and made-up disks, so it runs only here. It repeats when
+# the test or the engine's version changes.
+on:
+  pull_request:
+    paths:
+      - scripts/storage-test.sh
+      - deploy/engine/Dockerfile
+      - .github/workflows/storage.yml
+  workflow_dispatch:
+permissions:
+  contents: read
+concurrency:
+  group: storage-${{ github.ref }}
+  cancel-in-progress: true
+jobs:
+  storage:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          persist-credentials: false
+      - name: Install the tools from Ubuntu's archive
+        run: |
+          sudo apt-get update -q
+          sudo apt-get install -y -q --no-install-recommends btrfs-progs cryptsetup-bin fscrypt gocryptfs fuse3 clevis tang
+          sudo fscrypt setup --quiet --force
+          echo user_allow_other | sudo tee -a /etc/fuse.conf
+          dpkg-query -W cryptsetup-bin fscrypt gocryptfs clevis tang
+          uname -r
+      - name: Compare
+        run: |
+          set -o pipefail
+          scripts/storage-test.sh | tee storage.log
+          grep -Fx 'STORAGE TEST PASSED' storage.log
