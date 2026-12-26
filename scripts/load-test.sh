@@ -4,4 +4,4 @@
 set -euo pipefail
 root="$(cd "$(dirname "$0")/.." && pwd)"
 export GC_ENGINE_ON_DISK=1
-exec "$root/scripts/engine-test.sh" -tags load -run '^TestLoad$' -v "$@"
+exec "$root/scripts/engine-test.sh" -tags load -run '^TestLoad$|^TestUpload$' -v "$@"

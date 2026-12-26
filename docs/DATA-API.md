@@ -115,7 +115,7 @@ Send `Authorization: Bearer TOKEN` with an Identity access token for the audienc
 | --- | --- |
 | `GET /v1/PROJECT/TABLE` | `{"rows": [...]}`, in key order unless `order` says otherwise |
 | `GET /v1/PROJECT/TABLE/KEY` | One row |
-| `POST /v1/PROJECT/TABLE` | Adds the JSON object in the body; returns the row |
+| `POST /v1/PROJECT/TABLE` | Adds the JSON object in the body; returns the row. A JSON list makes [many changes](#many-changes-at-once) |
 | `PATCH /v1/PROJECT/TABLE/KEY` | Changes the named fields; returns the row. Needs `If-Match` |
 | `DELETE /v1/PROJECT/TABLE/KEY` | Removes the row; returns nothing. Needs `If-Match` |
 
@@ -151,6 +151,33 @@ To keep items the same on several devices, use the tested pattern in [SYNC](SYNC
 
 To retry a `POST` safely, choose the key yourself. If the first attempt succeeded, the retry returns `conflict` instead of a second row.
 
+### Many changes at once
+
+Send a list of up to 200 changes to `POST /v1/PROJECT/TABLE`:
+
+```json
+[
+  {"add": {"title": "Milk"}},
+  {"change": "0198...", "if_match": "\"9f2c...\"", "set": {"title": "Bread"}},
+  {"change": "0199...", "expect": {"position": 41}, "set": {"title": "Eggs"}},
+  {"remove": "019a...", "if_match": "*"}
+]
+```
+
+- **`change` and `remove` name the key** as text, and the version they are based on: `if_match`, as in the header, or `expect`.
+- **`expect` holds values that the row must still have.** So nobody has to read the row first only to learn its version. Use a column that gets a new value with every change, such as `position` in the [sync pattern](SYNC.md). A column that can stay the same does not notice someone else's change.
+
+The answer has one result for each change, in the same order. Its status and code are those that the change would get alone:
+
+```json
+{"results": [{"status": 201, "version": "\"51aa...\""}, {"status": 412, "code": "version_changed"}, {"status": 200, "version": "\"c07e...\""}, {"status": 204}]}
+```
+
+- **Each change is saved for itself.** One refused change does not stop the others or undo them. **So look at every result:** the answer as a whole is 200.
+- **If the engine has a problem or 10 seconds are over,** the rest is not tried and gets `temporarily_unavailable`. Send it again.
+- **If the list is not understood,** nothing is saved: 400, 413 or 428.
+- **If no answer arrives,** some changes may be saved. Repeating the list is safe if every new row has a key that you chose.
+
 ## Limits on requests
 
 | For | Limit | Answer beyond it |
@@ -158,8 +185,11 @@ To retry a `POST` safely, choose the key yourself. If the first attempt succeede
 | One application in one project | 50 each second, and up to 150 at once. Change it with `requests_per_second` | 429 `too_many_requests` |
 | One person or service, in all applications together | 20 each second, and up to 60 at once | 503 `temporarily_unavailable` |
 | The whole server | 32 open checks with Identity | 503 `temporarily_unavailable` |
+| One person or service, in lists of changes in one project | 200 changes each second, and up to 400 at once | 429 `too_many_requests` |
+| One application, for lists | 10 changes count as one more request | 429 `too_many_requests` |
+| One project | 3 lists at the same time | 429 `too_many_requests` |
 
-These answers have a `Retry-After` header with the seconds to wait. A 503 without it means that Identity or the engine is not working. The last two limits come from Identity's shared module.
+These answers have a `Retry-After` header with the seconds to wait. A 503 without it means that Identity or the engine is not working. The second and third limit come from Identity's shared module.
 
 ## Errors
 
@@ -174,10 +204,10 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 | 405, 415 | `method_not_allowed`, `unsupported_media_type` | Wrong method or not JSON |
 | 409 | `conflict` | A duplicate key or a broken reference |
 | 412 | `version_changed` | Someone else changed the row first |
-| 413 | `body_too_large`, `answer_too_large` | Over 1 MiB in, or over 4 MiB out |
+| 413 | `body_too_large`, `answer_too_large` | Over 1 MiB in, over 200 changes in a list, or over 4 MiB out |
 | 422 | `invalid_value` | A value has the wrong type or breaks a rule |
 | 428 | `version_required` | A change or delete has no `If-Match` |
-| 429 | `too_many_requests` | The application sent too many requests |
+| 429 | `too_many_requests` | The application sent too many requests, or a person too many changes |
 | 500 | `internal` | A fault in the project's own database code, or a defect |
 | 503 | `temporarily_unavailable` | Identity or the engine cannot answer now |
 
@@ -195,6 +225,15 @@ An error has only a code: `{"error":{"code":"not_found"}}`. The reason is in the
 | Change a row | 8 | 1,679 | 4.1 ms | 9.4 ms |
 
 Identity was a fast stand-in here. With a disposable copy of its real engine, reading one row took 9.5 ms for half of the requests, and 17.1 ms for 95%.
+
+**Many changes at once.** One person's first upload of 50,000 small items, with the usual limits, measured on 2026-12-26 on the same server while other work ran:
+
+| Way | Time |
+| --- | --- |
+| One request for each item | About 42 minutes, calculated from 20 requests a second |
+| Lists of 200 | 4 minutes 8 seconds |
+
+Another person who read 50 items about ten times a second meanwhile waited 3.7 ms for half of the answers, 10.1 ms for 95%, and never more than 34 ms.
 
 **The index matters most.** This is a list for a person who has no rows yet:
 
@@ -216,7 +255,7 @@ Each change adds a row to `gc_meta.change` in the same transaction: time, caller
 ## Limits
 
 - No network listener. A qualified gateway must come first.
-- One table per request. No joins, functions, counts, bulk changes or live updates.
+- One table per request. No joins, functions, counts or live updates. A list of changes is not one transaction.
 - A duplicate key returns `conflict` even when the other row is hidden. Random keys, such as UUIDs, reveal nothing.
 - Every request asks Identity whether the token is still valid, which adds about 8 ms.
 - Limits are counted in memory, for each running server. A restart starts them again.

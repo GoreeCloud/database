@@ -39,6 +39,8 @@ type project struct {
 	clients map[string]accesstoken.CallerType
 	limits  map[string]*rate.Limiter
 	pool    *pgxpool.Pool
+	people  people
+	bulks   chan struct{}
 }
 
 // Server answers /v1/PROJECT/TABLE and /v1/PROJECT/TABLE/KEY.
@@ -85,7 +87,7 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 			h.Set("WWW-Authenticate", `Bearer error="`+answer.code+`"`)
 		}
 		// Identity's module reports its own limits as busy.
-		if reason == "busy" || reason == "app_limit" {
+		if status == http.StatusTooManyRequests || reason == "busy" {
 			h.Set("Retry-After", "1")
 		}
 		body, _ = json.Marshal(map[string]map[string]string{"error": {"code": answer.code}})
@@ -93,18 +95,25 @@ func (s *Server) ServeHTTP(w http.ResponseWriter, r *http.Request) {
 	w.WriteHeader(status)
 	_, _ = w.Write(body)
 	// Never log a token, a filter, a row or a person.
-	s.log.Info("request", "method", r.Method, "project", seen.project, "table", seen.table, "client", seen.client,
-		"status", status, "reason", reason, "ms", time.Since(begin).Milliseconds())
+	entry := []any{"method", r.Method, "project", seen.project, "table", seen.table, "client", seen.client,
+		"status", status, "reason", reason, "ms", time.Since(begin).Milliseconds()}
+	if seen.rows > 0 {
+		entry = append(entry, "rows", seen.rows, "refused", seen.refused)
+	}
+	s.log.Info("request", entry...)
 }
 
 // request is what the log may name. Each part is set only once it is verified.
-type request struct{ project, table, client string }
+type request struct {
+	project, table, client string
+	rows, refused          int // Of a list of changes.
+}
 
 func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Request, seen *request) (status int, body []byte, err error) {
-	scope, mode := WriteScope, pgx.ReadWrite
+	scope := WriteScope
 	switch r.Method {
 	case http.MethodGet:
-		scope, mode = ReadScope, pgx.ReadOnly
+		scope = ReadScope
 	case http.MethodPost, http.MethodPatch, http.MethodDelete:
 	default:
 		w.Header().Set("Allow", "GET, POST, PATCH, DELETE")
@@ -150,29 +159,46 @@ func (s *Server) answer(ctx context.Context, w http.ResponseWriter, r *http.Requ
 			return 0, nil, err
 		}
 	}
+	if r.Method == http.MethodPost && !c.keyed && isList(c.body) {
+		if len(c.query) > 0 {
+			return 0, nil, badQuery("query_on_write")
+		}
+		body, err = s.bulk(ctx, p, c, parts[1], seen)
+		return http.StatusOK, body, err
+	}
+	status, body, whole, err := p.transact(ctx, c, r.Method, parts[1], seen)
+	if err != nil {
+		return 0, nil, err
+	}
+	if whole {
+		w.Header().Set("ETag", `"`+version(body)+`"`)
+	}
+	return status, body, nil
+}
+
+// transact runs one request, or one change of a list, in its own transaction.
+func (p *project) transact(ctx context.Context, c call, method, name string, seen *request) (status int, body []byte, whole bool, err error) {
+	mode := pgx.ReadWrite
+	if method == http.MethodGet {
+		mode = pgx.ReadOnly
+	}
 	err = pgx.BeginTxFunc(ctx, p.pool, pgx.TxOptions{IsoLevel: pgx.ReadCommitted, AccessMode: mode}, func(tx pgx.Tx) error {
 		// These settings end with the transaction, so a pooled connection never
 		// carries one caller into the next request. An issuer has no '#'.
 		if _, err := tx.Exec(ctx, `SELECT set_config('gc.caller', $1, true), set_config('gc.client', $2, true),
 			set_config('gc.caller_type', $3, true), set_config('statement_timeout', '5s', true)`,
-			c.principal(), caller.ClientID, string(caller.CallerType)); err != nil {
+			c.principal(), c.caller.ClientID, string(c.caller.CallerType)); err != nil {
 			return err
 		}
-		t, err := describeTable(ctx, tx, parts[1])
+		t, err := describeTable(ctx, tx, name)
 		if err != nil {
 			return err
 		}
 		seen.table = t.name
-		var whole bool
-		if status, body, whole, err = c.run(ctx, tx, r.Method, t); whole && err == nil {
-			w.Header().Set("ETag", `"`+version(body)+`"`)
-		}
+		status, body, whole, err = c.run(ctx, tx, method, t)
 		return err
 	})
-	if err != nil {
-		return 0, nil, err
-	}
-	return status, body, nil
+	return status, body, whole, err
 }
 
 // splitPath returns project, table and an optional key, or nil. It splits before
@@ -205,10 +231,14 @@ func expectedVersion(headers []string, required bool) (string, error) {
 	if !required || len(headers) > 1 {
 		return "", refuse(http.StatusBadRequest, "invalid_version", "if_match")
 	}
-	if headers[0] == "*" {
+	return parseVersion(headers[0])
+}
+
+func parseVersion(text string) (string, error) {
+	if text == "*" {
 		return "*", nil
 	}
-	tag, opened := strings.CutPrefix(headers[0], `"`)
+	tag, opened := strings.CutPrefix(text, `"`)
 	tag, closed := strings.CutSuffix(tag, `"`)
 	if !opened || !closed || len(tag) != 2*sha256.Size || strings.Trim(tag, "0123456789abcdef") != "" {
 		return "", refuse(http.StatusBadRequest, "invalid_version", "if_match")

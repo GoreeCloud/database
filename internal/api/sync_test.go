@@ -28,17 +28,23 @@ type item struct {
 	Content  json.RawMessage `json:"content"`
 }
 
+// exampleSync is the migration that the guide tells people to copy.
+func exampleSync(project string) (string, error) {
+	raw, err := os.ReadFile("../../examples/synced-items/0001_synced_items.sql")
+	return strings.ReplaceAll(string(raw), "PROJECT", project), err
+}
+
 func startSync(t *testing.T, project string) *fixture {
 	f := start(t, project, func(c *Config) {
 		p := c.Projects[project]
 		p.RequestsPerSecond = 1000
 		c.Projects[project] = p
 	})
-	example, err := os.ReadFile("../../examples/synced-items/0001_synced_items.sql")
+	example, err := exampleSync(project)
 	if err != nil {
 		t.Fatal(err)
 	}
-	f.migrate(strings.ReplaceAll(string(example)+`
+	f.migrate(strings.ReplaceAll(example+`
 CREATE TABLE app.ranked (id int PRIMARY KEY, a int NOT NULL, b int NOT NULL, may_be_empty int UNIQUE, secret int NOT NULL UNIQUE, UNIQUE (a, b));
 ALTER TABLE app.ranked ENABLE ROW LEVEL SECURITY;
 GRANT SELECT (id, a, b, may_be_empty) ON app.ranked TO gc_PROJECT_api;`, "PROJECT", project))
@@ -224,6 +230,7 @@ type device struct {
 	waiting  map[string]change // What the server does not have yet.
 	lost     int               // Answers that never arrived.
 	conflict int
+	lists    int // How often it sent everything in one request.
 }
 
 // change remembers the position that it is based on, 0 for a new item. The newest
@@ -320,6 +327,10 @@ func (d *device) pull() {
 
 // push offers what was written here. It is safe to repeat after any interruption.
 func (d *device) push() {
+	if len(d.waiting) > 0 && d.random.IntN(2) == 0 {
+		d.pushAll()
+		return
+	}
 	for id, mine := range maps.Clone(d.waiting) {
 		status := http.StatusConflict
 		switch {
@@ -338,18 +349,57 @@ func (d *device) push() {
 			d.lost++
 			continue
 		}
-		delete(d.waiting, id)
-		if status == 200 || status == 201 {
-			continue
+		d.settled(id, mine, status)
+	}
+}
+
+// pushAll sends the same changes in one request. The base goes into expect, so no
+// item has to be read first.
+func (d *device) pushAll() {
+	d.lists++
+	ids := slices.Sorted(maps.Keys(d.waiting))
+	ids = ids[:min(len(ids), maxChanges)]
+	var list []map[string]any
+	for _, id := range ids {
+		switch mine := d.waiting[id]; {
+		case mine.gone:
+			list = append(list, map[string]any{"change": id, "if_match": "*", "set": map[string]any{"deleted": true}})
+		case mine.base == 0:
+			list = append(list, map[string]any{"add": map[string]any{"id": id, "content": text{mine.text}}})
+		default:
+			list = append(list, map[string]any{"change": id, "expect": map[string]any{"position": mine.base}, "set": map[string]any{"content": text{mine.text}}})
 		}
-		if status != 409 && status != 412 {
-			panic(fmt.Sprintf("refused: %d", status))
+	}
+	status, _, raw := d.f.ask("POST", d.path("item"), d.token, "", list)
+	if d.random.IntN(4) == 0 {
+		d.lost++
+		return
+	}
+	var got struct{ Results []outcome }
+	if status != 200 || json.Unmarshal(raw, &got) != nil || len(got.Results) != len(ids) {
+		panic(fmt.Sprintf("the list: %d %s", status, raw))
+	}
+	for i, id := range ids {
+		status, mine := got.Results[i].Status, d.waiting[id]
+		if mine.gone && (status == 404 || status == 422) {
+			status = 200
 		}
-		if _, now := d.get(id); now.Deleted || read(now.Content) != mine.text { // Otherwise it had worked after all.
-			// Both wrote. Keep the other version, and save this one as an item of its own.
-			d.conflict++
-			d.waiting[operation()] = change{text: mine.text}
-		}
+		d.settled(id, mine, status)
+	}
+}
+
+func (d *device) settled(id string, mine change, status int) {
+	delete(d.waiting, id)
+	if status == 200 || status == 201 {
+		return
+	}
+	if status != 409 && status != 412 {
+		panic(fmt.Sprintf("refused: %d", status))
+	}
+	if _, now := d.get(id); now.Deleted || read(now.Content) != mine.text { // Otherwise it had worked after all.
+		// Both wrote. Keep the other version, and save this one as an item of its own.
+		d.conflict++
+		d.waiting[operation()] = change{text: mine.text}
 	}
 }
 
@@ -446,14 +496,14 @@ func TestDevicesEndUpTheSame(t *testing.T) {
 			t.Fatalf("%q was written and is gone", word)
 		}
 	}
-	lost, conflicts := 0, 0
+	lost, conflicts, lists := 0, 0, 0
 	for _, d := range devices {
-		lost, conflicts = lost+d.lost, conflicts+d.conflict
+		lost, conflicts, lists = lost+d.lost, conflicts+d.conflict, lists+d.lists
 	}
-	if lost == 0 || conflicts == 0 {
-		t.Fatalf("this run tested too little: %d lost answers, %d conflicts", lost, conflicts)
+	if lost == 0 || conflicts == 0 || lists == 0 {
+		t.Fatalf("this run tested too little: %d lost answers, %d conflicts, %d lists", lost, conflicts, lists)
 	}
-	t.Logf("%d words, %d items, %d lost answers, %d conflicts", len(written), len(devices[0].known), lost, conflicts)
+	t.Logf("%d words, %d items, %d lost answers, %d conflicts, %d lists", len(written), len(devices[0].known), lost, conflicts, lists)
 }
 
 func TestDevicesAfterADeletionAndARestore(t *testing.T) {

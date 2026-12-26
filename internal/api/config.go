@@ -154,7 +154,8 @@ func open(ctx context.Context, name string, p Project) (*project, error) {
 		each := cmp.Or(p.RequestsPerSecond, defaultRate)
 		limits[id] = rate.NewLimiter(rate.Limit(each), burstFactor*each)
 	}
-	return &project{name, p.Clients, limits, pool}, nil
+	return &project{name: name, clients: p.Clients, limits: limits, pool: pool,
+		people: people{each: map[string]*rate.Limiter{}}, bulks: make(chan struct{}, bulkAtOnce)}, nil
 }
 
 // Serve runs until ctx ends. Only the user that started it can reach the socket.

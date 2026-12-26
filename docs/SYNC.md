@@ -42,6 +42,18 @@ An item that changed twice appears once, in its newest state. If the answer is `
 | A changed item | `GET` the item. If its `position` is the one the change was based on, `PATCH` it with the `ETag` in `If-Match`. Otherwise it is a conflict |
 | A deleted item | `PATCH` with `{"deleted": true}` and `If-Match: *` |
 
+**Better, send them all in [one request](DATA-API.md#many-changes-at-once).** Then no item has to be read first, because `expect` names the base:
+
+```json
+[
+  {"add": {"id": "0198...", "content": {"text": "New"}}},
+  {"change": "0199...", "expect": {"position": 41}, "set": {"content": {"text": "Changed"}}},
+  {"change": "019a...", "if_match": "*", "set": {"deleted": true}}
+]
+```
+
+Treat each result like the answer to a single request:
+
 - **`conflict` (409) or `version_changed` (412):** read the item. If it already has this content, an earlier attempt worked and only its answer was lost. Otherwise two devices wrote. Keep the server's version, and save this device's version as a new item, or combine the two if the application can.
 - **No answer:** keep the change and repeat it later. Repeating is always safe.
 - **`not_found` or `invalid_value` for a deletion:** it is already done.
@@ -71,7 +83,7 @@ So the devices bring back what the backup did not have. Items that were changed 
 
 ## Limits
 
-- **Many items at once are slow.** One request changes one item, and one person has [20 requests a second](DATA-API.md#limits-on-requests). A first upload of 1,000 items takes about a minute, and 50,000 items about 45 minutes. Reading 50,000 takes about 15 seconds.
+- **A first upload takes time.** One person can send [200 changes a second](DATA-API.md#limits-on-requests) in lists: 1,000 items take a few seconds, and 50,000 about four minutes. A request holds at most 1 MiB, so large items need shorter lists.
 - **No notice of a change.** A device has to ask.
 - **One owner for each item.** Sharing needs other rules.
 - **The numbers tell their owner** how many changes there were. Nobody else sees them.
